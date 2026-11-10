@@ -40,6 +40,7 @@ Flujo principal: clic en Ares → chat → IPC `ares:send` → `agent-bridge` �
 - Instalar: `npm install` · Ejecutar: `npm start` o `Ares.lnk`
 - Pruebas: `npm test` (341, todas en verde)
 - Convenciones: TDD (skill `tdd-testing-validation`); ids de prueba por módulo (UR, UP, US, AB…); lógica pura en `src/core`, testeada; trazabilidad en README §7.
+- Repositorio: https://github.com/maxitorrez/ProyectoAres (privado, rama `main`). Fuera de Git: `backups/`, `*.lnk`, `node_modules/`.
 - Entorno: `ARES_MODELS_DIR` (modelos de voz, por defecto `%APPDATA%\ares-desktop\models`).
 
 ## 5. Decisiones (cerradas; no reabrir sin el usuario)
