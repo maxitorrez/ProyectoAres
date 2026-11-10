@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Ares</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- ===== Panel de chat ===== -->
+  <section id="panel" class="panel hit" hidden aria-label="Chat con Ares">
+    <header class="panel-head">
+      <div class="title">
+        <span class="sigil">⚔</span>
+        <div>
+          <strong>ARES</strong>
+          <button id="folder" class="folder" title="Cambiar carpeta de proyecto">📁 <span id="folder-name">…</span></button>
+        </div>
+      </div>
+      <div class="head-actions">
+        <button id="voice-toggle" class="icon-btn" title="Voz de Ares: activar o silenciar (Esc corta lo que está diciendo)" aria-pressed="true">🔊</button>
+        <button id="usage-toggle" class="icon-btn" title="Consumo del plan: cuánto queda, en qué se gasta y cómo optimizar" aria-expanded="false" aria-controls="usage">📊</button>
+        <button id="wardrobe-toggle" class="icon-btn" title="Vestuario y voz: apariencia, pixelado, velocidad y volumen" aria-expanded="false" aria-controls="wardrobe">🎭</button>
+        <button id="new-chat" class="icon-btn" title="Nueva conversación">✚</button>
+        <button id="close" class="icon-btn" title="Ocultar chat">✕</button>
+        <button id="quit" class="icon-btn" title="Cerrar Ares">⏻</button>
+      </div>
+    </header>
+
+    <!-- ===== Vestuario ===== -->
+    <div id="wardrobe" class="wardrobe" hidden>
+      <div class="w-label">Apariencia</div>
+      <div id="skin-options" class="w-options" role="group" aria-label="Apariencia"></div>
+      <div class="w-label">Estilo</div>
+      <div id="pixel-options" class="w-options" role="group" aria-label="Pixelado"></div>
+      <div class="w-label">Voz <span id="voice-engine" class="w-hint"></span></div>
+      <div id="timbre-options" class="w-options" role="group" aria-label="Timbre de la voz"></div>
+      <div id="rate-options" class="w-options" role="group" aria-label="Velocidad de la voz"></div>
+      <label class="w-volume">🔈 <input id="volume" type="range" min="0" max="1" step="0.05" aria-label="Volumen de la voz"> 🔊</label>
+      <div class="w-label">Escucha <span id="listen-hint" class="w-hint"></span></div>
+      <div id="listen-options" class="w-options" role="group" aria-label="Modo de escucha"></div>
+      <div class="w-label">Cerebro <span id="chatmode-hint" class="w-hint"></span></div>
+      <div id="chatmode-options" class="w-options" role="group" aria-label="Quién responde"></div>
+    </div>
+
+    <!-- ===== Consumo del plan ===== -->
+    <div id="usage" class="usage" hidden aria-live="polite">
+      <div class="u-head">
+        <span id="usage-plan" class="w-label">Plan</span>
+        <button id="usage-refresh" class="icon-btn" title="Actualizar">↻</button>
+      </div>
+      <div id="usage-body"><div class="u-note">Cargando…</div></div>
+    </div>
+
+    <div id="messages" class="messages" aria-live="polite"></div>
+
+    <div id="actions" class="actions"></div>
+
+    <form id="composer" class="composer">
+      <textarea id="input" rows="2" placeholder="Hablale a Ares… (Enter envía · Shift+Enter nueva línea)"></textarea>
+      <button id="mic" type="button" class="mic" title="Hablarle a Ares: clic para grabar, clic de nuevo para enviar" aria-pressed="false">🎤</button>
+      <button id="send" type="submit" class="send" title="Enviar">➤</button>
+      <button id="stop" type="button" class="stop" title="Detener" hidden>■</button>
+    </form>
+  </section>
+
+  <!-- ===== Burbuja corta (con el panel cerrado) ===== -->
+  <div id="toast" class="toast hit" hidden></div>
+
+  <!-- ===== Ares ===== -->
+  <div id="stage" class="stage" data-state="idle" data-skin="hoplita" data-pixel="off">
+    <svg class="ares" viewBox="0 0 220 262" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Ares, dios de la guerra">
+      <defs>
+        <!-- Pixelado: toma una muestra por celda y la expande a toda la celda.
+             Celda = size (core/appearance.js); radius = size / 2. Funciona sobre las animaciones. -->
+        <filter id="px-fine" filterUnits="userSpaceOnUse" primitiveUnits="userSpaceOnUse"
+                x="-10" y="-10" width="240" height="282" color-interpolation-filters="sRGB">
+          <feFlood x="-8" y="-8" width="1" height="1" flood-color="#000"/>
+          <feComposite x="-10" y="-10" width="4" height="4"/>
+          <feTile result="grid"/>
+          <feComposite in="SourceGraphic" in2="grid" operator="in"/>
+          <feMorphology operator="dilate" radius="2"/>
+        </filter>
+        <filter id="px-coarse" filterUnits="userSpaceOnUse" primitiveUnits="userSpaceOnUse"
+                x="-10" y="-10" width="240" height="282" color-interpolation-filters="sRGB">
+          <feFlood x="-6" y="-6" width="1" height="1" flood-color="#000"/>
+          <feComposite x="-10" y="-10" width="8" height="8"/>
+          <feTile result="grid"/>
+          <feComposite in="SourceGraphic" in2="grid" operator="in"/>
+          <feMorphology operator="dilate" radius="4"/>
+        </filter>
+      </defs>
+
+      <g id="render-root">
+        <!-- La apariencia elegida se inserta aquí (skins/*.js). -->
+        <g id="skin-root"></g>
+
+        <!-- Efectos por estado (comunes a todas las apariencias) -->
+        <g id="fx-think" class="fx">
+          <circle cx="146" cy="30" r="4" fill="#ffd27a"/><circle cx="160" cy="22" r="5" fill="#ffd27a"/><circle cx="176" cy="12" r="6" fill="#ffd27a"/>
+        </g>
+        <g id="fx-work" class="fx">
+          <path d="M184 18 l6 -4 M186 30 l8 2 M178 6 l2 -7 M152 12 l-6 -4" stroke="#ffe08a" stroke-width="2" stroke-linecap="round"/>
+        </g>
+        <g id="fx-wait" class="fx">
+          <circle cx="150" cy="36" r="13" fill="#e2342a" stroke="#fff3c4" stroke-width="2"/>
+          <text x="150" y="42" text-anchor="middle" font-size="17" font-weight="900" fill="#fff">!</text>
+        </g>
+        <g id="fx-success" class="fx">
+          <path d="M110 2 l4 10 l10 1 l-8 6 l3 10 l-9 -6 l-9 6 l3 -10 l-8 -6 l10 -1 Z" fill="#ffd700"/>
+        </g>
+        <g id="fx-error" class="fx">
+          <circle cx="140" cy="40" r="7" fill="#555"/><circle cx="148" cy="30" r="9" fill="#666"/><circle cx="158" cy="18" r="11" fill="#777"/>
+        </g>
+      </g>
+    </svg>
+  </div>
+
+  <script type="module" src="renderer.js"></script>
+</body>
+</html>

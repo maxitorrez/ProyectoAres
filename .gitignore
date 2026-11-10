@@ -1,0 +1,6 @@
+node_modules/
+*.log
+# Copias manuales previas a Git (el historial las reemplaza)
+backups/
+# Acceso directo de Windows con rutas de esta máquina
+*.lnk
