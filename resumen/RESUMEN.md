@@ -1,6 +1,6 @@
 # Resumen — ProyectoAres (mascota de escritorio "Ares")
 
-Actualizado: 2026-11-10 20:15 · Versión: v0.1.0 · Estado: validado para uso personal; cerebro local (Ollama) recién agregado
+Actualizado: 2026-11-10 23:00 · Versión: v0.1.0 · Estado: validado para uso personal; cerebro local (Ollama) recién agregado; librería `motion` instalada (sin usar)
 
 > Leer esto primero. Abrir otros archivos solo si el próximo paso lo requiere. Detalle de uso y validación: `README.md`.
 
@@ -19,7 +19,7 @@ Mascota de escritorio (Electron) con la identidad de Ares, conectada a Claude Co
 
 ## 3. Cómo funciona (mapa)
 
-Stack: Electron 45, Node 26, ESM, `@anthropic-ai/claude-agent-sdk` 0.3.318, Vitest 5.
+Stack: Electron 45, Node 26, ESM, `@anthropic-ai/claude-agent-sdk` 0.3.318, Vitest 5. Animación: `motion` 14.12.0 (instalada 2026-11-10, todavía no la usa el renderer).
 
 | Pieza | Archivo | Qué hace |
 |---|---|---|
@@ -73,6 +73,8 @@ Flujo principal: clic en Ares → chat → IPC `ares:send` → `agent-bridge` �
 - Tras cambiar `main.js` o `renderer.js`, el proceso de Ares abierto sigue con el código viejo → reiniciarlo antes de probar.
 - Los modelos chicos de Ollama casi nunca usan la marca `[CLAUDE]`: dicen «no tengo acceso…» → `isEscalation` también detecta esa negativa (CR-11).
 - `send()` del puente devuelve `route` solo si hay `localChat`; sin él, el contrato `{ ok: true }` queda igual (pruebas viejas intactas).
+- `npm install` (npm 11+) no corre los scripts de instalación de `onnxruntime-node` y `protobufjs` sin aprobación: en el equipo ya estaban (binarios en `node_modules/onnxruntime-node/bin/`, 341/341 tras instalar `motion`). En una instalación limpia: `npm install-scripts approve <pkg>`.
+- Para usar `motion` en el renderer (sandbox + CSP `'self'`): cargar `node_modules/motion/dist/motion.js` (UMD, `window.Motion`) por ruta relativa o copiarlo junto al renderer; no por CDN. Probado en Chromium: anima sin errores.
 
 ## 8. Pendientes
 
@@ -89,3 +91,4 @@ Flujo principal: clic en Ares → chat → IPC `ares:send` → `agent-bridge` �
 - 2026-11-04/06 — v0.1.0: chat, permisos, apariencias, voz Piper, escucha, capacidades MCP; validado.
 - 2026-11-10 — Panel 📊 de consumo del plan + aviso de límite + tokens por pedido; 311/311 y humo real OK.
 - 2026-11-10 — Cerebro local (Ollama `gemma4:e2b`) para la charla corta; 341/341 y humo real OK.
+- 2026-11-10 — Librería `motion` 14.12.0 instalada (fijada); 341/341; sin usar todavía.
