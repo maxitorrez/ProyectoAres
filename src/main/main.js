@@ -341,6 +341,21 @@ async function runSmoke(dir) {
   await shot('panel');
   const info = await js(`({ chips: document.querySelectorAll('.chip').length, folder: document.getElementById('folder-name').textContent, msgs: document.querySelectorAll('.msg').length, api: typeof window.ares })`);
 
+  // Motion: cerrar y abrir el panel con los controles reales; muestrear a mitad de la animación.
+  info.motion = await js(`(async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const p = document.getElementById('panel');
+    const op = () => +getComputedStyle(p).opacity;
+    const out = { loaded: typeof window.Motion?.animate === 'function' };
+    document.getElementById('close').click();
+    await wait(60); out.closingMid = { hidden: p.hidden, opacity: op() };
+    await wait(400); out.closed = p.hidden;
+    document.getElementById('toast').click();
+    await wait(40); out.openingMid = { hidden: p.hidden, opacity: op() };
+    await wait(600); out.opened = { hidden: p.hidden, opacity: op(), transform: getComputedStyle(p).transform };
+    return out;
+  })()`);
+
   // Vestuario: cada apariencia en cada estado, pixelado y guardado (CA10, CA11).
   const appearanceChecks = [];
   if (process.env.ARES_SMOKE_SKINS) {

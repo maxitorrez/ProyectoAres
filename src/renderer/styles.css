@@ -122,9 +122,8 @@ html, body {
   padding: 8px 12px; border-radius: 12px 12px 2px 12px;
   background: var(--bg); border: 1px solid var(--gold); color: var(--text);
   font-size: 12.5px; line-height: 1.35; box-shadow: 0 6px 18px rgba(0,0,0,.45);
-  cursor: pointer; animation: toastIn .25s ease-out;
+  cursor: pointer; transform-origin: 100% 100%; /* entra y sale con Motion (core/transitions.js) */
 }
-@keyframes toastIn { from { transform: translateY(6px); opacity: 0; } to { transform: none; opacity: 1; } }
 
 /* ================= Panel de chat ================= */
 .panel {
@@ -134,8 +133,10 @@ html, body {
   border: 1px solid var(--line); border-radius: 14px;
   box-shadow: 0 0 0 1px rgba(230,182,92,.15), 0 12px 32px rgba(0,0,0,.55);
   overflow: hidden; user-select: text;
+  transform-origin: 90% 100%; /* crece desde Ares (abajo a la derecha) */
 }
 .panel[hidden] { display: none; }
+.toast[hidden] { display: none; }
 
 .panel-head {
   display: flex; justify-content: space-between; align-items: center;

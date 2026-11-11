@@ -10,6 +10,7 @@ import { micAction, hasAudioInput, showMicButton } from '../core/mic-policy.js';
 import { renderUsagePanel, limitNotice } from '../core/usage-panel.js';
 import { formatTokens } from '../core/usage-report.js';
 import { CHAT_MODES, normalizeChatMode } from '../core/chat-route.js';
+import { createTransitions } from '../core/transitions.js';
 
 const api = window.ares;
 const $ = (id) => document.getElementById(id);
@@ -20,6 +21,12 @@ const messages = $('messages');
 const input = $('input');
 const sendBtn = $('send');
 const stopBtn = $('stop');
+
+// Motion (window.Motion, cargado en index.html). Sin él, o con "reducir movimiento", todo es instantáneo.
+const fx = createTransitions({
+  animate: window.Motion?.animate,
+  reducedMotion: () => matchMedia('(prefers-reduced-motion: reduce)').matches,
+});
 
 let busy = false;
 let lastAresText = '';
@@ -324,15 +331,16 @@ function addMessage(kind, html) {
   el.innerHTML = html; // siempre HTML generado por renderMarkdown/escapeHtml
   messages.append(el);
   messages.scrollTop = messages.scrollHeight;
+  if (fx.isShown(panel)) fx.enter(el, 'msgIn');
   return el;
 }
 
 function showToast(text, ms = 6000) {
-  if (!panel.hidden) return;
+  if (fx.isShown(panel)) return;
   clearTimeout(toastTimer);
   toast.textContent = text.length > 160 ? `${text.slice(0, 159)}…` : text;
-  toast.hidden = false;
-  if (ms) toastTimer = setTimeout(() => { toast.hidden = true; }, ms);
+  fx.show(toast, 'toastIn');
+  if (ms) toastTimer = setTimeout(() => fx.hide(toast, 'toastOut'), ms);
 }
 
 function setBusy(value) {
@@ -344,13 +352,15 @@ function setBusy(value) {
 
 /* ---------- Panel ---------- */
 function openPanel() {
-  panel.hidden = false;
-  toast.hidden = true;
+  clearTimeout(toastTimer);
+  fx.hide(toast, 'toastOut');
+  fx.show(panel, 'panelIn');
   input.focus();
 }
-function togglePanel() { panel.hidden ? openPanel() : (panel.hidden = true); }
+function closePanel() { fx.hide(panel, 'panelOut'); }
+function togglePanel() { fx.isShown(panel) ? closePanel() : openPanel(); }
 
-$('close').addEventListener('click', () => { panel.hidden = true; });
+$('close').addEventListener('click', closePanel);
 $('quit').addEventListener('click', () => api.quit());
 toast.addEventListener('click', openPanel);
 

@@ -119,6 +119,7 @@ Ares es una mascota de escritorio animada, con la estética del dios griego de l
 | Cerebro local: cliente Ollama | Pedido 2026-11-10 | `main/local-chat.js` | `tests/local-chat.test.js` (LC-01 a LC-09) |
 | Cerebro local: desvío y respaldo | Pedido 2026-11-10 | `main/agent-bridge.js` | `tests/agent-bridge.test.js` (AB-26 a AB-35) |
 | Cerebro local en la app | Pedido 2026-11-10 | `main.js` (IPC `ares:set-chat-mode`), `renderer.js` | Humo `ARES_SMOKE_LOCAL=1` (Ollama real) |
+| Transiciones con Motion (panel, burbuja, mensajes; reducir movimiento y sin Motion = instantáneo) | Pedido 2026-11-10 | `core/transitions.js`, `renderer.js`, `index.html` | `tests/transitions.test.js` (TR-01 a TR-10) + humo `ARES_SMOKE_DIR` (`info.motion`: abrir/cerrar reales, muestreo a mitad de animación) |
 
 ## 8. Cómo usar
 

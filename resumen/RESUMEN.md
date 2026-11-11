@@ -1,15 +1,16 @@
 # Resumen — ProyectoAres (mascota de escritorio "Ares")
 
-Actualizado: 2026-11-10 23:00 · Versión: v0.1.0 · Estado: validado para uso personal; cerebro local (Ollama) recién agregado; librería `motion` instalada (sin usar)
+Actualizado: 2026-11-10 23:20 · Versión: v0.1.0 · Estado: validado para uso personal; cerebro local (Ollama) y transiciones con Motion recién agregados
 
 > Leer esto primero. Abrir otros archivos solo si el próximo paso lo requiere. Detalle de uso y validación: `README.md`.
 
 ## 1. Retomar aquí
 
-- **Dónde quedamos:** cerebro local terminado: la charla corta la responde Ollama (`gemma4:e2b`, 0 tokens del plan); trabajo, acciones rápidas, hora/fecha/clima y lo dudoso van a Claude. Selector 🎭 → Cerebro (Automático por defecto / Local / Claude). 341/341 pruebas; humo `ARES_SMOKE_LOCAL=1` OK con Ollama real. Antes (mismo día): panel 📊 de consumo.
+- **Último cambio (23:20):** transiciones con Motion: el panel crece desde Ares y se cierra con una salida corta; la burbuja entra con un pequeño rebote; los mensajes nuevos aparecen suaves. Con "reducir movimiento" o sin Motion, todo instantáneo. 351/351; humo real `info.motion` OK. Para verlo: reiniciar Ares.
+- **Dónde quedamos (antes):** cerebro local terminado: la charla corta la responde Ollama (`gemma4:e2b`, 0 tokens del plan); trabajo, acciones rápidas, hora/fecha/clima y lo dudoso van a Claude. Selector 🎭 → Cerebro (Automático por defecto / Local / Claude). 341/341 pruebas; humo `ARES_SMOKE_LOCAL=1` OK con Ollama real. Antes (mismo día): panel 📊 de consumo.
 - **En curso:** nada.
 - **Próximo paso:** que el Señor reinicie Ares (el proceso viejo no tiene el cerebro local ni el panel 📊), charle un rato y diga si la ruta local acierta. Si algún pedido de trabajo cae en local, agregar su palabra a `WORK_WORDS` en `src/core/chat-route.js` con su prueba CR.
-- **Cómo verificar:** `npm test` → 341 en verde · `ARES_SMOKE_DIR=<dir> ARES_SMOKE_LOCAL=1 npx electron .` → `report.json` con `info.localChecks.greeting.route === 'local'` y `errors: []`.
+- **Cómo verificar:** `npm test` → 351 en verde · `ARES_SMOKE_DIR=<dir> npx electron .` → `report.json` con `info.motion.loaded === true`, `closed`/`opened` correctos y `errors: []` · `ARES_SMOKE_DIR=<dir> ARES_SMOKE_LOCAL=1 npx electron .` → `report.json` con `info.localChecks.greeting.route === 'local'` y `errors: []`.
 - **Archivos a abrir para seguir:** `src/core/chat-route.js`, `src/main/local-chat.js`, `src/main/agent-bridge.js` (`sendLocal`).
 - **Bloqueos / esperando al usuario:** prueba real del cerebro local y aprobación visual del panel 📊.
 
@@ -19,7 +20,7 @@ Mascota de escritorio (Electron) con la identidad de Ares, conectada a Claude Co
 
 ## 3. Cómo funciona (mapa)
 
-Stack: Electron 45, Node 26, ESM, `@anthropic-ai/claude-agent-sdk` 0.3.318, Vitest 5. Animación: `motion` 14.12.0 (instalada 2026-11-10, todavía no la usa el renderer).
+Stack: Electron 45, Node 26, ESM, `@anthropic-ai/claude-agent-sdk` 0.3.318, Vitest 5. Animación: `motion` 14.12.0 (UMD cargado en `index.html` desde `node_modules`; lo usa `core/transitions.js`).
 
 | Pieza | Archivo | Qué hace |
 |---|---|---|
@@ -31,6 +32,7 @@ Stack: Electron 45, Node 26, ESM, `@anthropic-ai/claude-agent-sdk` 0.3.318, Vite
 | Cerebro local | `src/core/chat-route.js`, `src/main/local-chat.js` | Ruta local/Claude por modo y palabras; cliente Ollama con 6 turnos de memoria |
 | Preload | `src/preload/preload.cjs` | `window.ares` (contextIsolation + sandbox) |
 | Renderer | `src/renderer/*` | SVG animado, chat, vestuario 🎭, consumo 📊 |
+| Transiciones | `src/core/transitions.js` | Entrada/salida con Motion de panel, burbuja y mensajes; usar `fx.show/hide/isShown` en vez de tocar `hidden` del panel o la burbuja |
 | Voz / escucha | `src/main/tts.js`, `stt.js`, `kws.js`, `listener.js` | Piper, Whisper, Vosk |
 
 Flujo principal: clic en Ares → chat → IPC `ares:send` → `agent-bridge` → (`routeFor`: local → Ollama; si falla o deriva, sigue) SDK → eventos → renderer (burbuja + voz).
@@ -38,7 +40,7 @@ Flujo principal: clic en Ares → chat → IPC `ares:send` → `agent-bridge` �
 ## 4. Flujo de desarrollo
 
 - Instalar: `npm install` · Ejecutar: `npm start` o `Ares.lnk`
-- Pruebas: `npm test` (341, todas en verde)
+- Pruebas: `npm test` (351, todas en verde)
 - Convenciones: TDD (skill `tdd-testing-validation`); ids de prueba por módulo (UR, UP, US, AB…); lógica pura en `src/core`, testeada; trazabilidad en README §7.
 - Repositorio: https://github.com/maxitorrez/ProyectoAres (privado, rama `main`). Fuera de Git: `backups/`, `*.lnk`, `node_modules/`.
 - Entorno: `ARES_MODELS_DIR` (modelos de voz, por defecto `%APPDATA%\ares-desktop\models`).
@@ -55,6 +57,7 @@ Flujo principal: clic en Ares → chat → IPC `ares:send` → `agent-bridge` �
 - 2026-11-10 — Consumo del plan desde `usage_EXPERIMENTAL…()` del SDK. Por qué: es la misma fuente que `/usage` y no gasta tokens. Riesgo aceptado: API experimental; si desaparece, el panel muestra el error y el resto de Ares sigue andando.
 - 2026-11-10 — El plan se muestra en % (no hay cupo en tokens publicado). Los tokens absolutos son solo los de este equipo. Descartado: estimar "tokens restantes" extrapolando, porque la caché leída pesa distinto y daría una cifra engañosa.
 - 2026-11-10 — Con 📊 abierto, el consumo reemplaza al chat y a los atajos. Por qué: el panel mide 396 px fijos y el chat quedaba en 20 px.
+- 2026-11-10 — Motion solo para transiciones de interfaz (panel, burbuja, mensajes); los bucles de la mascota siguen en CSS `@keyframes`. Por qué: guía de Motion (CSS para bucles simples; Motion para salidas e interrupciones). Salidas más cortas que entradas, todo ≤ 300 ms (TR-09).
 - 2026-11-10 — Cerebro híbrido, no Ollama para todo. Por qué: el preset `claude_code` es enorme y en este equipo Ollama corre en CPU (RX 560): con ese contexto tardaría minutos y los modelos chicos manejan mal las herramientas. Modelo `gemma4:e2b` (el más rápido y mejor español de los medidos). En modo Local forzado nunca se gasta Claude, ni por error ni por derivación.
 
 ## 6. Correcciones del usuario (cómo trabajar en este proyecto)
@@ -74,7 +77,7 @@ Flujo principal: clic en Ares → chat → IPC `ares:send` → `agent-bridge` �
 - Los modelos chicos de Ollama casi nunca usan la marca `[CLAUDE]`: dicen «no tengo acceso…» → `isEscalation` también detecta esa negativa (CR-11).
 - `send()` del puente devuelve `route` solo si hay `localChat`; sin él, el contrato `{ ok: true }` queda igual (pruebas viejas intactas).
 - `npm install` (npm 11+) no corre los scripts de instalación de `onnxruntime-node` y `protobufjs` sin aprobación: en el equipo ya estaban (binarios en `node_modules/onnxruntime-node/bin/`, 341/341 tras instalar `motion`). En una instalación limpia: `npm install-scripts approve <pkg>`.
-- Para usar `motion` en el renderer (sandbox + CSP `'self'`): cargar `node_modules/motion/dist/motion.js` (UMD, `window.Motion`) por ruta relativa o copiarlo junto al renderer; no por CDN. Probado en Chromium: anima sin errores.
+- `motion` en el renderer: `<script src="../../node_modules/motion/dist/motion.js">` (UMD, `window.Motion`) antes del módulo; la CSP `script-src 'self'` lo permite y Motion escribe estilos por CSSOM (la CSP no lo bloquea). Si algún día se empaqueta la app, incluir ese archivo.
 
 ## 8. Pendientes
 
@@ -91,4 +94,4 @@ Flujo principal: clic en Ares → chat → IPC `ares:send` → `agent-bridge` �
 - 2026-11-04/06 — v0.1.0: chat, permisos, apariencias, voz Piper, escucha, capacidades MCP; validado.
 - 2026-11-10 — Panel 📊 de consumo del plan + aviso de límite + tokens por pedido; 311/311 y humo real OK.
 - 2026-11-10 — Cerebro local (Ollama `gemma4:e2b`) para la charla corta; 341/341 y humo real OK.
-- 2026-11-10 — Librería `motion` 14.12.0 instalada (fijada); 341/341; sin usar todavía.
+- 2026-11-10 — Librería `motion` 14.12.0 instalada y en uso: transiciones de panel, burbuja y mensajes (TR-01 a TR-10); 351/351 y humo real OK.
