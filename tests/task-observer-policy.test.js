@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { isTaskObserverCommand, isTaskObserverWrite } from '../src/core/task-observer-policy.js';
 
-const WS = 'C:/Users/maxit/OneDrive/Escritorio/IA Ares';
+const WS = 'P:/Desarrollos';
 const PLUGIN = 'C:/Users/maxit/.claude/plugins/cache/one-skill-to-rule-them-all/task-observer/3.9.0';
 const ctx = { workspace: WS };
 

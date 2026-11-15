@@ -139,6 +139,17 @@ for (const m of CHAT_MODES) {
   });
 }
 
+/* ---------- Inicio con Windows (2026-11-15) ---------- */
+function applyAutostart(on) {
+  for (const b of wardrobe.querySelectorAll('[data-autostart]')) b.setAttribute('aria-pressed', String((b.dataset.autostart === 'on') === on));
+}
+for (const [id, label, title] of [['on', 'Encendido', 'Ares arranca al iniciar Windows'], ['off', 'Apagado', 'Ares se abre solo a mano']]) {
+  addOption($('autostart-options'), label, title, { autostart: id }, async () => {
+    applyAutostart(id === 'on');
+    applyAutostart(await api.setAutostart(id === 'on'));
+  });
+}
+
 /* ---------- Escucha (etapas 3 y 4) ---------- */
 const micBtn = $('mic');
 const LISTEN_OPTIONS = [
@@ -456,12 +467,43 @@ function addApproval({ id, title, detail, voiceOk }) {
   speaker.say(`Necesito su aprobación, Señor: ${title}.${canVoice ? ' Diga confirmo o haga clic.' : ''}`);
 }
 
+/* ---------- Errores de terminal (2026-11-15): avisa y ofrece revisarlo ---------- */
+function addTermError({ id, notice, command, exitCode, cwd }) {
+  const el = addMessage('approval', `<div class="a-title">🧯 ${escapeHtml(notice)}</div>
+    <pre>${escapeHtml(command)}${cwd ? `\n📁 ${escapeHtml(cwd)}` : ''}\nCódigo: ${escapeHtml(String(exitCode ?? 'error de PowerShell'))}</pre>
+    <div class="a-buttons">
+      <button class="btn yes" type="button">Revisar</button>
+      <button class="btn no" type="button">Ignorar</button>
+    </div>`);
+  const done = (text) => { el.querySelector('.a-buttons').outerHTML = `<div class="a-result">${text}</div>`; };
+  el.querySelector('.yes').addEventListener('click', async () => {
+    if (busy) { showToast('Estoy ocupado con otro pedido, Señor. Pruebe en un momento.', 3000); return; }
+    done('🔎 Revisando…');
+    openPanel();
+    addMessage('user', renderMarkdown(`🧯 Revisar: \`${command}\``));
+    setBusy(true);
+    try {
+      const res = await api.analyzeError(id);
+      if (res?.ok === false && res.reason === 'unknown') addMessage('activity', 'ℹ️ Ese error ya no está disponible.');
+    } finally { setBusy(false); }
+  });
+  el.querySelector('.no').addEventListener('click', () => { api.dismissError(id); done('✖ Ignorado'); });
+  showToast(`🧯 ${notice}`, 8000);
+  speaker.say(notice);
+}
+
 /* ---------- Eventos del puente ---------- */
 api.onEvent(({ type, payload }) => {
   switch (type) {
     case 'state':
       setState(payload);
       if (payload === 'thinking') showToast('Pensando…', 2500);
+      break;
+    case 'term-error':
+      addTermError(payload);
+      break;
+    case 'toggle-chat':
+      togglePanel();
       break;
     case 'notice':
       addMessage('activity', `ℹ️ ${escapeHtml(payload)}`);
@@ -576,6 +618,9 @@ wakeAvailable = cfg.wakeAvailable === true;
 applyListen(cfg.listen);
 applyChatMode(cfg.chatMode);
 $('chatmode-hint').textContent = cfg.localModel ? `· local: ${cfg.localModel}` : '';
+applyAutostart(cfg.autostart === true);
+$('hotkey-hint').textContent = cfg.hotkey?.ok ? '· llamar: Ctrl+0' : '· Ctrl+0 no disponible';
+if (cfg.hotkey && !cfg.hotkey.ok) addMessage('activity', 'ℹ️ No pude tomar el atajo Ctrl+0: otra aplicación lo está usando.');
 syncListening();
 showFolder(cfg.cwd);
 greet();

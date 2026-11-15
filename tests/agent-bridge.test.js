@@ -170,7 +170,7 @@ describe('agent-bridge', () => {
   });
 
   it('AB-14 con trustedWorkspace, los scripts de Task Observer no piden aprobación', async () => {
-    const ws = 'C:/Users/maxit/OneDrive/Escritorio/IA Ares';
+    const ws = 'P:/Desarrollos';
     const cmd = `bash "C:/Users/maxit/.claude/plugins/cache/one-skill-to-rule-them-all/task-observer/3.9.0/scripts/session-start-scan.sh" "${ws}"`;
     let decision;
     const { bridge, of } = setup(async (options) => {

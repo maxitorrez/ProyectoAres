@@ -1,18 +1,17 @@
 # Resumen — ProyectoAres (mascota de escritorio "Ares")
 
-Actualizado: 2026-11-10 23:20 · Versión: v0.1.0 · Estado: validado para uso personal; cerebro local (Ollama) y transiciones con Motion recién agregados
+Actualizado: 2026-11-15 14:35 · Versión: v0.1.0 · Estado: validado para uso personal; recuperación de ventana, Ctrl+0, inicio con Windows y errores de terminal recién agregados (sin commit)
 
 > Leer esto primero. Abrir otros archivos solo si el próximo paso lo requiere. Detalle de uso y validación: `README.md`.
 
 ## 1. Retomar aquí
 
-- **Último cambio (23:20):** transiciones con Motion: el panel crece desde Ares y se cierra con una salida corta; la burbuja entra con un pequeño rebote; los mensajes nuevos aparecen suaves. Con "reducir movimiento" o sin Motion, todo instantáneo. 351/351; humo real `info.motion` OK. Para verlo: reiniciar Ares.
-- **Dónde quedamos (antes):** cerebro local terminado: la charla corta la responde Ollama (`gemma4:e2b`, 0 tokens del plan); trabajo, acciones rápidas, hora/fecha/clima y lo dudoso van a Claude. Selector 🎭 → Cerebro (Automático por defecto / Local / Claude). 341/341 pruebas; humo `ARES_SMOKE_LOCAL=1` OK con Ollama real. Antes (mismo día): panel 📊 de consumo.
-- **En curso:** nada.
-- **Próximo paso:** que el Señor reinicie Ares (el proceso viejo no tiene el cerebro local ni el panel 📊), charle un rato y diga si la ruta local acierta. Si algún pedido de trabajo cae en local, agregar su palabra a `WORK_WORDS` en `src/core/chat-route.js` con su prueba CR.
-- **Cómo verificar:** `npm test` → 351 en verde · `ARES_SMOKE_DIR=<dir> npx electron .` → `report.json` con `info.motion.loaded === true`, `closed`/`opened` correctos y `errors: []` · `ARES_SMOKE_DIR=<dir> ARES_SMOKE_LOCAL=1 npx electron .` → `report.json` con `info.localChecks.greeting.route === 'local'` y `errors: []`.
-- **Archivos a abrir para seguir:** `src/core/chat-route.js`, `src/main/local-chat.js`, `src/main/agent-bridge.js` (`sendLocal`).
-- **Bloqueos / esperando al usuario:** prueba real del cerebro local y aprobación visual del panel 📊.
+- **Último cambio (2026-11-15):** tres cosas, todas con TDD y humo real: (1) **recuperación de ventana** (`main/window-recovery.js`): renderer caído → recarga; colgado 10 s → lo mata y recarga al llegar su `gone`; tope 3/min y diálogo de reinicio; aviso «Me recuperé, Señor…»; `ares-recovery.log`. (2) **Ctrl+0** (`main/hotkey.js`) abre/cierra el chat; **Inicio con Windows** en 🎭 (encendido) maneja `Startup\Ares.lnk`. (3) **Errores de terminal**: gancho de PowerShell (`scripts/ares-terminal.ps1`, cargado desde `Documentos\WindowsPowerShell\profile.ps1`) + `ares-vigilar <cmd>` (`scripts/ares-run.mjs`) → buzón `%APPDATA%\ares-desktop\error-inbox.jsonl` → burbuja «🧯 Falló… ¿Lo reviso?» con Revisar (Claude) / Ignorar. 417/417; humo combinado OK.
+- **En curso:** nada. Los cambios **no están commiteados** (incluye los arrastrados de la mudanza a P: en pruebas y `smoke-task-observer.mjs`).
+- **Próximo paso:** el Señor reinicia Ares y prueba: charla (¿la ruta local acierta?), Ctrl+0, un comando fallido en una PowerShell **nueva** (p. ej. `npm run nada`) y *Revisar*. Luego commit y push. Después: **evolucionar la mascota** (pedido del Señor).
+- **Cómo verificar:** `npm test` → 417 · `ARES_SMOKE_DIR=<dir> ARES_SMOKE_HOTKEY=1 ARES_SMOKE_ERRORS=1 ARES_SMOKE_RECOVERY=1 npx electron .` → `report.json` con `info.hotkey.afterFirst === true`, `info.termErrors.notices.length === 2`, `info.recovery.crash.reloaded` y `hang.reloaded` en `true`, `errors: []`.
+- **Archivos a abrir para seguir:** `src/main/main.js` (bloques «Recuperación», «Errores de terminal», «Atajo Ctrl+0»), `src/core/error-watch.js`.
+- **Bloqueos / esperando al usuario:** prueba real de cerebro local, Ctrl+0 y gancho de PowerShell.
 
 ## 2. Qué es
 
@@ -33,6 +32,9 @@ Stack: Electron 45, Node 26, ESM, `@anthropic-ai/claude-agent-sdk` 0.3.318, Vite
 | Preload | `src/preload/preload.cjs` | `window.ares` (contextIsolation + sandbox) |
 | Renderer | `src/renderer/*` | SVG animado, chat, vestuario 🎭, consumo 📊 |
 | Transiciones | `src/core/transitions.js` | Entrada/salida con Motion de panel, burbuja y mensajes; usar `fx.show/hide/isShown` en vez de tocar `hidden` del panel o la burbuja |
+| Recuperación de ventana | `src/main/window-recovery.js` | Renderer caído/colgado → recarga, tope 3/min, aviso y `ares-recovery.log` |
+| Ctrl+0 e inicio | `src/main/hotkey.js`, `src/core/startup.js`, `src/main/startup-shortcut.js` | Atajo global (`summon()` en main) e interruptor de `Startup\Ares.lnk` |
+| Errores de terminal | `src/core/error-watch.js`, `src/main/error-inbox.js`, `scripts/ares-terminal.ps1`, `scripts/ares-run.mjs` | Criterio, buzón JSONL, aviso 🧯 y pedido a Claude (IPC `ares:analyze-error` por id) |
 | Voz / escucha | `src/main/tts.js`, `stt.js`, `kws.js`, `listener.js` | Piper, Whisper, Vosk |
 
 Flujo principal: clic en Ares → chat → IPC `ares:send` → `agent-bridge` → (`routeFor`: local → Ollama; si falla o deriva, sigue) SDK → eventos → renderer (burbuja + voz).
@@ -58,6 +60,9 @@ Flujo principal: clic en Ares → chat → IPC `ares:send` → `agent-bridge` �
 - 2026-11-10 — El plan se muestra en % (no hay cupo en tokens publicado). Los tokens absolutos son solo los de este equipo. Descartado: estimar "tokens restantes" extrapolando, porque la caché leída pesa distinto y daría una cifra engañosa.
 - 2026-11-10 — Con 📊 abierto, el consumo reemplaza al chat y a los atajos. Por qué: el panel mide 396 px fijos y el chat quedaba en 20 px.
 - 2026-11-10 — Motion solo para transiciones de interfaz (panel, burbuja, mensajes); los bucles de la mascota siguen en CSS `@keyframes`. Por qué: guía de Motion (CSS para bucles simples; Motion para salidas e interrupciones). Salidas más cortas que entradas, todo ≤ 300 ms (TR-09).
+- 2026-11-15 — Llamar a Ares: **Ctrl+0** (abre/cierra el chat) o «Oye Ares» (sin cambios). Aceptado que Ctrl+0 deje de resetear el zoom en otros programas.
+- 2026-11-15 — Inicio con Windows: interruptor en 🎭, encendido. Maneja `Startup\Ares.lnk` (ya existía), no el registro: dos entradas lo duplicarían y «Apagado» no lo frenaría.
+- 2026-11-15 — Errores de terminal: fuentes PowerShell + `ares-vigilar`; error = código ≠ 0 (excepto Ctrl+C y búsquedas con 1); avisa y ofrece revisar (tokens solo si el Señor acepta). Buzón en archivo, no puerto de red. El pedido a Claude se arma en main desde el registro guardado; la salida va como datos con `<>` y backticks neutralizados (EW-14). El envoltorio no se llama `ares`: ese es el lanzador de Claude Code.
 - 2026-11-10 — Cerebro híbrido, no Ollama para todo. Por qué: el preset `claude_code` es enorme y en este equipo Ollama corre en CPU (RX 560): con ese contexto tardaría minutos y los modelos chicos manejan mal las herramientas. Modelo `gemma4:e2b` (el más rápido y mejor español de los medidos). En modo Local forzado nunca se gasta Claude, ni por error ni por derivación.
 
 ## 6. Correcciones del usuario (cómo trabajar en este proyecto)
@@ -77,15 +82,23 @@ Flujo principal: clic en Ares → chat → IPC `ares:send` → `agent-bridge` �
 - Los modelos chicos de Ollama casi nunca usan la marca `[CLAUDE]`: dicen «no tengo acceso…» → `isEscalation` también detecta esa negativa (CR-11).
 - `send()` del puente devuelve `route` solo si hay `localChat`; sin él, el contrato `{ ok: true }` queda igual (pruebas viejas intactas).
 - `npm install` (npm 11+) no corre los scripts de instalación de `onnxruntime-node` y `protobufjs` sin aprobación: en el equipo ya estaban (binarios en `node_modules/onnxruntime-node/bin/`, 341/341 tras instalar `motion`). En una instalación limpia: `npm install-scripts approve <pkg>`.
+- Tras `forcefullyCrashRenderer()`, un `reload()` inmediato se pierde (humo real 2026-11-15) → recargar al llegar su `render-process-gone` (con respaldo a 5 s). Las pruebas con dobles no lo mostraban.
+- Chromium solo declara `unresponsive` si hay entrada sin atender: en el humo se mandan movimientos de mouse (`sendInputEvent`).
+- `setLoginItemSettings` habría duplicado el inicio (ya había `Startup\Ares.lnk`) → se maneja el acceso directo.
+- Un `function ares` en el perfil de PowerShell tapaba `~/.local/bin/ares.cmd` (lanzador de Claude) → renombrado a `ares-vigilar` (PT-09).
+- `ares-terminal.ps1` solo ASCII: PowerShell 5.1 lee los .ps1 sin BOM como ANSI.
 - `motion` en el renderer: `<script src="../../node_modules/motion/dist/motion.js">` (UMD, `window.Motion`) antes del módulo; la CSP `script-src 'self'` lo permite y Motion escribe estilos por CSSOM (la CSP no lo bloquea). Si algún día se empaqueta la app, incluir ese archivo.
 
 ## 8. Pendientes
 
 - [ ] Prueba real del cerebro local por el Señor (¿la ruta acierta?)
-- [ ] Aprobación visual del panel 📊 por el Señor
-- [ ] Prueba de cámara: desconectar/reconectar con la app abierta (ares-voz)
+- [ ] Prueba real por el Señor: Ctrl+0 y un comando fallido en PowerShell → *Revisar*
+- [ ] Commit y push de la sesión 2026-11-15
+- [ ] Evolucionar la mascota (pedido del Señor 2026-11-15; definir alcance)
+- [x] Recuperar la ventana si muere o se cuelga el renderer (2026-11-15; incidente 2026-11-12)
+- [x] Ctrl+0, inicio con Windows y errores de terminal — README §9 (2026-11-15)
+- [x] Aprobación del panel 📊 y prueba de cámara (el Señor las dio por probadas 2026-11-15)
 - [ ] Opcional: botón "Aplicar optimización" que mande el `fix.messages` del SDK a Ares (con aprobación de cada cambio)
-- [ ] README §9: atajo global, detección de errores, inicio con Windows
 - [x] Panel de consumo del plan (2026-11-10)
 - [x] Cerebro local con Ollama para la charla corta (2026-11-10)
 
@@ -95,3 +108,4 @@ Flujo principal: clic en Ares → chat → IPC `ares:send` → `agent-bridge` �
 - 2026-11-10 — Panel 📊 de consumo del plan + aviso de límite + tokens por pedido; 311/311 y humo real OK.
 - 2026-11-10 — Cerebro local (Ollama `gemma4:e2b`) para la charla corta; 341/341 y humo real OK.
 - 2026-11-10 — Librería `motion` 14.12.0 instalada y en uso: transiciones de panel, burbuja y mensajes (TR-01 a TR-10); 351/351 y humo real OK.
+- 2026-11-15 — Recuperación de ventana, Ctrl+0, inicio con Windows (🎭) y errores de terminal (PowerShell + `ares-vigilar`); 417/417 y humo real combinado OK; sin commit.

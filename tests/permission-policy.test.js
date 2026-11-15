@@ -22,7 +22,7 @@ describe('requiresApproval (CA5, R1, R2)', () => {
   });
 
   it('PP-05 Task Observer: auto-aprobado solo con workspace configurado', () => {
-    const ws = 'C:/Users/maxit/OneDrive/Escritorio/IA Ares';
+    const ws = 'P:/Desarrollos';
     const cmd = `bash "C:/Users/maxit/.claude/plugins/cache/one-skill-to-rule-them-all/task-observer/3.9.0/scripts/skill-load.sh" "${ws}" x`;
     expect(requiresApproval('Bash', { command: cmd }, { workspace: ws })).toBe(false);
     expect(requiresApproval('Bash', { command: cmd })).toBe(true);

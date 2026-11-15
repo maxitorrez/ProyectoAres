@@ -120,6 +120,11 @@ Ares es una mascota de escritorio animada, con la estética del dios griego de l
 | Cerebro local: desvío y respaldo | Pedido 2026-11-10 | `main/agent-bridge.js` | `tests/agent-bridge.test.js` (AB-26 a AB-35) |
 | Cerebro local en la app | Pedido 2026-11-10 | `main.js` (IPC `ares:set-chat-mode`), `renderer.js` | Humo `ARES_SMOKE_LOCAL=1` (Ollama real) |
 | Transiciones con Motion (panel, burbuja, mensajes; reducir movimiento y sin Motion = instantáneo) | Pedido 2026-11-10 | `core/transitions.js`, `renderer.js`, `index.html` | `tests/transitions.test.js` (TR-01 a TR-10) + humo `ARES_SMOKE_DIR` (`info.motion`: abrir/cerrar reales, muestreo a mitad de animación) |
+| Recuperar la ventana (renderer caído o colgado, tope de 3 por minuto, aviso, registro) | Incidente 2026-11-12 | `main/window-recovery.js`, `main.js` | `tests/window-recovery.test.js` (WR-01 a WR-11) + humo `ARES_SMOKE_RECOVERY=1` (caída y cuelgue reales) |
+| Atajo Ctrl+0 (abre/cierra el chat) | Pedido 2026-11-15 | `main/hotkey.js`, `main.js`, `renderer.js` | `tests/hotkey.test.js` (HK-01 a HK-07) + humo `ARES_SMOKE_HOTKEY=1` (Ctrl+0 enviado por Windows) |
+| Inicio con Windows (interruptor 🎭, `Startup\Ares.lnk`) | Pedido 2026-11-15 | `core/startup.js`, `main/startup-shortcut.js` | `tests/startup.test.js` (ST-01 a ST-08) + humo `ARES_SMOKE_HOTKEY=1` (`writeShortcutLink` real, carpeta de prueba) |
+| Errores de terminal: criterio, buzón, aviso, pedido | Pedido 2026-11-15 | `core/error-watch.js`, `main/error-inbox.js` | `tests/error-watch.test.js` (EW-01 a EW-17, incluye ataque de inyección EW-14), `tests/error-inbox.test.js` (EI-01 a EI-08, archivo real) |
+| Errores de terminal: envoltorio y gancho | Pedido 2026-11-15 | `scripts/ares-run.mjs`, `scripts/ares-terminal.ps1` | `tests/ares-run.test.js` (AR-01 a AR-05, proceso real), `tests/ares-terminal.test.js` (PT-01 a PT-09, powershell.exe real) + humo `ARES_SMOKE_ERRORS=1` |
 
 ## 8. Cómo usar
 
@@ -131,10 +136,14 @@ Ares es una mascota de escritorio animada, con la estética del dios griego de l
 - **Consumo del plan:** 📊 en el encabezado → cuánto queda de la sesión y la semana, en qué se gasta y cómo optimizar (↻ actualiza; se cierra con 📊 y vuelve el chat). El ícono se pone naranja (≥ 70 %) o rojo (≥ 90 %) según la sesión de 5 h.
 - **Cerebro:** 🎭 → Cerebro. En Automático, los saludos y la charla corta los responde el modelo local (el chat muestra «🏠 Respondido en local: 0 tokens del plan»); lo demás, Claude. Si Ollama no está abierto, responde Claude con un aviso.
 - **Nueva conversación:** ✚ · **Ocultar chat:** ✕ · **Cerrar Ares:** ⏻ · **Detener respuesta:** ■
+- **Llamar a Ares:** **Ctrl+0** desde cualquier ventana (abre o cierra el chat), o «Oye Ares».
+- **Inicio con Windows:** 🎭 → Inicio con Windows (Encendido/Apagado). Crea o borra `Startup\Ares.lnk`.
+- **Errores de terminal:** en PowerShell, cuando un comando falla, Ares muestra «🧯 Falló … ¿Lo reviso, Señor?» con *Revisar* (lo analiza Claude) o *Ignorar*. Para que además vea la salida: `ares-vigilar npm test`. El gancho se carga desde `Documentos\WindowsPowerShell\profile.ps1` (una línea; borrarla lo desactiva). Buzón: `%APPDATA%\ares-desktop\error-inbox.jsonl`.
+- **Si la ventana se cae o se cuelga:** Ares la recarga solo y avisa «Me recuperé, Señor…» (el chat visible se pierde; la conversación sigue). Más de 3 veces en un minuto: ofrece reiniciar. Registro: `%APPDATA%\ares-desktop\ares-recovery.log`.
 
 ```bash
 npm install
-npm test      # pruebas unitarias e integración (341)
+npm test      # pruebas unitarias e integración (417)
 npm start     # inicia Ares
 # Prueba de humo con capturas (+ E2E real con Claude Code si ARES_SMOKE_E2E=1):
 ARES_SMOKE_DIR=<carpeta> npx electron .
@@ -144,6 +153,12 @@ ARES_SMOKE_DIR=<carpeta> ARES_SMOKE_CAPS=1 npx electron .
 ARES_SMOKE_DIR=<carpeta> ARES_SMOKE_USAGE=1 npx electron .
 # Charla local con Ollama real (un saludo no debe llegar a Claude):
 ARES_SMOKE_DIR=<carpeta> ARES_SMOKE_LOCAL=1 npx electron .
+# Ctrl+0 real (SendKeys) e interruptor de inicio (acceso directo de prueba):
+ARES_SMOKE_DIR=<carpeta> ARES_SMOKE_HOTKEY=1 npx electron .
+# Errores de terminal: envoltorio y gancho reales escriben el buzón; no llama a Claude:
+ARES_SMOKE_DIR=<carpeta> ARES_SMOKE_ERRORS=1 npx electron .
+# Recuperación: renderer real caído y colgado (tarda ~40 s):
+ARES_SMOKE_DIR=<carpeta> ARES_SMOKE_RECOVERY=1 npx electron .
 ```
 
 ## 10. Informe de validación (2026-11-04)
@@ -300,6 +315,8 @@ Medición en este equipo (24 GB de RAM, Radeon RX 560; Ollama corre 100 % en CPU
 
 ## 9. Pendientes de definición
 
-- Atajo de teclado global para invocar a Ares.
-- Detección automática de errores (por ejemplo, vigilar la salida de una terminal) — fase 2.
-- Inicio automático con Windows.
+Resueltos el 2026-11-15 (decisiones del Señor):
+
+- ~~Atajo de teclado global~~ → **Ctrl+0** trae a Ares al frente y abre o cierra el chat. Mientras Ares está abierto, Ctrl+0 deja de restablecer el zoom en otros programas (aceptado). «Oye Ares» sigue como antes.
+- ~~Inicio automático con Windows~~ → interruptor en 🎭 → *Inicio con Windows*, **encendido** por defecto. Maneja el mismo `Startup\Ares.lnk` de 2026-11-05 (no el registro: lo duplicaría y «Apagado» no lo frenaría).
+- ~~Detección automática de errores~~ → fuentes: **gancho de PowerShell** y **`ares-vigilar <comando>`**. Error = código de salida ≠ 0 (no cuentan Ctrl+C ni `grep`/`rg`/`findstr`/`diff` con código 1). Ares **avisa y ofrece revisarlo**; solo gasta tokens si el Señor pulsa *Revisar*.

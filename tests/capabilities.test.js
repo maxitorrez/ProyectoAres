@@ -55,7 +55,7 @@ describe('capabilities: rutas sensibles', () => {
   });
 
   it('CP-07 permite carpetas y documentos comunes', () => {
-    for (const p of ['C:\\Users\\maxit\\Documents', 'C:\\Users\\maxit\\OneDrive\\Escritorio\\IA Ares\\README.md', 'D:\\fotos\\a.png']) {
+    for (const p of ['C:\\Users\\maxit\\Documents', 'P:\\Desarrollos\\README.md', 'D:\\fotos\\a.png']) {
       expect(isSensitivePath(p, ctx), p).toBe(false);
     }
   });
@@ -127,7 +127,7 @@ describe('capabilities: aplicaciones', () => {
 });
 
 describe('capabilities: scripts', () => {
-  const dir = 'C:\\Users\\maxit\\OneDrive\\Escritorio\\IA Ares\\Sistema\\scripts';
+  const dir = 'P:\\Desarrollos\\Sistema\\scripts';
   const listing = ['backup.ps1', 'limpiar.cmd', 'informe.py', 'tarea.mjs', 'leeme.txt'];
 
   it('CP-12 resolveScript arma el comando según la extensión, sin shell', () => {

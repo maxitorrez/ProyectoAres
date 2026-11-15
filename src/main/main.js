@@ -1,5 +1,5 @@
 // Proceso principal de Ares (Electron).
-import { app, BrowserWindow, ipcMain, dialog, screen, shell, session } from 'electron';
+import { app, BrowserWindow, ipcMain, dialog, screen, shell, session, globalShortcut } from 'electron';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve, extname } from 'node:path';
 import { existsSync, readFileSync, readdirSync, statSync, mkdirSync, appendFileSync, realpathSync } from 'node:fs';
@@ -27,6 +27,12 @@ import { normalizeVoice, DEFAULT_VOICE, rateById, timbreById } from '../core/voi
 import { assistantEffect } from '../core/voice-effect.js';
 import { createTts } from './tts.js';
 import { createUsageService, transcriptReader } from './usage.js';
+import { createWindowRecovery, formatRecoveryEntry } from './window-recovery.js';
+import { createHotkey } from './hotkey.js';
+import { createErrorInbox } from './error-inbox.js';
+import { errorNotice, buildErrorPrompt, createErrorThrottle } from '../core/error-watch.js';
+import { normalizeAutostart, DEFAULT_AUTOSTART, startupShortcutSpec } from '../core/startup.js';
+import { createStartupShortcut } from './startup-shortcut.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const VAULT_ROOT = resolve(here, '..', '..', '..'); // ...\IA Ares
@@ -159,6 +165,81 @@ let kws = makeKws();
 const listener = createListener({ kws: { recognize: (pcm) => kws.recognize(pcm) }, stt, getListen: listenPrefs });
 const asAudio = (a) => (a instanceof Float32Array ? a : null);
 
+/* ---------- Recuperación de la ventana (renderer caído o colgado) ---------- */
+let quitting = false;
+const recoveryLogFile = () => join(app.getPath('userData'), 'ares-recovery.log');
+const RECOVERY_TEXT = {
+  unresponsive: 'la ventana se había colgado',
+  crashed: 'la ventana se había caído',
+  oom: 'la ventana se quedó sin memoria',
+  killed: 'el sistema cerró la ventana',
+};
+const recovery = createWindowRecovery({
+  isQuitting: () => quitting,
+  log: (entry) => {
+    console.error('[ares] recuperación:', entry);
+    appendFileSync(recoveryLogFile(), formatRecoveryEntry(entry));
+  },
+  onRecovered: (reason) => emit('notice', `Me recuperé, Señor: ${RECOVERY_TEXT[reason] ?? `la ventana falló (${reason})`}. La conversación sigue; lo anterior del chat se perdió de la vista.`),
+  onGiveUp: () => {
+    const choice = dialog.showMessageBoxSync({
+      type: 'error',
+      title: 'Ares',
+      message: 'La ventana de Ares falló varias veces seguidas.',
+      detail: `Detalle en ${recoveryLogFile()}`,
+      buttons: ['Reiniciar Ares', 'Cerrar'],
+      defaultId: 0,
+    });
+    if (choice === 0) app.relaunch();
+    app.exit(0);
+  },
+});
+
+/* ---------- Errores de terminal (2026-11-15) ---------- */
+// El gancho de PowerShell y `ares <comando>` escriben en este buzón (mismo camino por defecto).
+const errorInboxFile = () => process.env.ARES_ERROR_INBOX || join(app.getPath('userData'), 'error-inbox.jsonl');
+const termErrors = new Map(); // id → registro; el pedido a Claude se arma desde acá, nunca desde el renderer
+let termSeq = 0;
+const errorThrottle = createErrorThrottle();
+function onTermError(entry) {
+  if (!errorThrottle.allow(entry)) return;
+  const id = `te-${++termSeq}`;
+  termErrors.set(id, entry);
+  if (termErrors.size > 20) termErrors.delete(termErrors.keys().next().value);
+  emit('term-error', { id, notice: errorNotice(entry), command: entry.command, exitCode: entry.exitCode, source: entry.source, cwd: entry.cwd });
+}
+let errorInbox = null;
+ipcMain.handle('ares:analyze-error', async (_e, id) => {
+  const entry = termErrors.get(String(id));
+  if (!entry) return { ok: false, reason: 'unknown' };
+  const res = await bridge.send(buildErrorPrompt(entry), { action: 'diagnose-error' }); // siempre Claude
+  if (res?.ok !== false) termErrors.delete(String(id));
+  return res;
+});
+ipcMain.handle('ares:dismiss-error', (_e, id) => termErrors.delete(String(id)));
+
+/* ---------- Atajo Ctrl+0 e inicio con Windows (2026-11-15) ---------- */
+/** Trae a Ares al frente y abre o cierra el chat. */
+function summon() {
+  if (!win || win.isDestroyed()) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+  emit('toggle-chat');
+}
+const hotkey = createHotkey({ shortcut: globalShortcut, onPress: summon, log: (e) => console.error('[ares] atajo:', e) });
+let hotkeyStatus = { ok: false, accelerator: 'CommandOrControl+0', reason: 'not-registered' };
+
+// El mismo `Startup\Ares.lnk` que ya existía (2026-11-05). En prueba de humo, uno de prueba.
+const startupShortcut = createStartupShortcut({
+  file: process.env.ARES_SMOKE_DIR
+    ? join(process.env.ARES_SMOKE_DIR, 'Startup', 'Ares.lnk')
+    : join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup', 'Ares.lnk'),
+  shell,
+  spec: () => startupShortcutSpec({ packaged: app.isPackaged, execPath: process.execPath, appPath: app.getAppPath() }),
+});
+const applyAutostart = (enabled) => startupShortcut.apply(enabled);
+
 function createWindow() {
   const { workArea } = screen.getPrimaryDisplay();
   win = new BrowserWindow({
@@ -192,6 +273,7 @@ function createWindow() {
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (e) => e.preventDefault());
+  recovery.attach(win);
 
   win.loadFile(join(here, '..', 'renderer', 'index.html'));
 }
@@ -252,7 +334,16 @@ ipcMain.handle('ares:get-config', () => ({
   wakeAvailable: kws.available(),
   chatMode: chatMode(),
   localModel: LOCAL_MODEL,
+  autostart: normalizeAutostart(config.autostart),
+  hotkey: hotkeyStatus,
 }));
+ipcMain.handle('ares:set-autostart', (_e, enabled) => {
+  config = { ...config, autostart: normalizeAutostart(enabled, normalizeAutostart(config.autostart)) };
+  const actual = applyAutostart(config.autostart);
+  config = { ...config, autostart: actual }; // si Windows no dejó, se guarda lo real
+  saveConfig(configFile(), config);
+  return actual;
+});
 ipcMain.handle('ares:set-voice', (_e, change) => {
   const voice = normalizeVoice(change, normalizeVoice(config.voice));
   config = { ...config, voice };
@@ -306,7 +397,14 @@ ipcMain.on('ares:move-by', (_e, { dx, dy }) => {
 
 /* ---------- Ciclo de vida ---------- */
 app.whenReady().then(() => {
-  config = loadConfig(configFile(), { cwd: VAULT_ROOT, appearance: DEFAULT_APPEARANCE, voice: DEFAULT_VOICE, listen: DEFAULT_LISTEN, chatMode: DEFAULT_CHAT_MODE });
+  config = loadConfig(configFile(), { cwd: VAULT_ROOT, appearance: DEFAULT_APPEARANCE, voice: DEFAULT_VOICE, listen: DEFAULT_LISTEN, chatMode: DEFAULT_CHAT_MODE, autostart: DEFAULT_AUTOSTART });
+  applyAutostart(normalizeAutostart(config.autostart));
+  hotkeyStatus = hotkey.register();
+  try {
+    errorInbox = createErrorInbox({ file: errorInboxFile(), onEntry: onTermError });
+    errorInbox.start();
+    errorInbox.watch();
+  } catch (err) { console.error('[ares] buzón de errores:', err?.message ?? err); }
   if (chatMode() !== 'claude') localChat.warm(); // carga el modelo local en segundo plano
   try { mkdirSync(SCRIPTS_DIR, { recursive: true }); } catch { /* sin scripts */ }
   // Solo se concede el micrófono (audio); cámara, pantalla y lo demás se niegan.
@@ -610,10 +708,91 @@ async function runSmoke(dir) {
     e2e.push({ fileCreated: existsSync(join(config.cwd, 'prueba-ares.txt')) });
     await shot('after-e2e');
   }
+  // Atajo e inicio (2026-11-15): Ctrl+0 de verdad, enviado por Windows (SendKeys), y el 🎭.
+  if (process.env.ARES_SMOKE_HOTKEY) {
+    const hk = { status: hotkeyStatus, registered: globalShortcut.isRegistered('CommandOrControl+0') };
+    await js(`document.getElementById('close').click()`);
+    await new Promise((r) => setTimeout(r, 500));
+    const shown = () => js(`!document.getElementById('panel').hidden`);
+    hk.before = await shown();
+    const press = () => new Promise((r) => {
+      spawn('powershell.exe', ['-NoProfile', '-Command', 'Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait("^0")'], { windowsHide: true }).on('exit', r);
+    });
+    await press();
+    await new Promise((r) => setTimeout(r, 800));
+    hk.afterFirst = await shown();
+    await shot('hotkey-open');
+    await new Promise((r) => setTimeout(r, 300));
+    await press();
+    await new Promise((r) => setTimeout(r, 800));
+    hk.afterSecond = await shown();
+    hk.autostart = {
+      config: normalizeAutostart(config.autostart),
+      buttons: await js(`[...document.querySelectorAll('[data-autostart]')].map((b) => b.textContent + ':' + b.getAttribute('aria-pressed'))`),
+      hint: await js(`document.getElementById('hotkey-hint').textContent`),
+      createdAtStart: startupShortcut.active(), // acceso directo de prueba, en la carpeta del humo
+    };
+    hk.autostart.off = { saved: await js(`window.ares.setAutostart(false)`), exists: startupShortcut.active() };
+    hk.autostart.on = { saved: await js(`window.ares.setAutostart(true)`), exists: startupShortcut.active() };
+    try {
+      const l = shell.readShortcutLink(join(process.env.ARES_SMOKE_DIR, 'Startup', 'Ares.lnk'));
+      hk.autostart.link = { target: l.target, args: l.args, cwd: l.cwd };
+    } catch (err) { hk.autostart.link = { error: err.message }; }
+    info.hotkey = hk;
+  }
+
+  // Errores de terminal (2026-11-15): envoltorio y gancho reales escriben; Ares avisa. Sin Claude.
+  if (process.env.ARES_SMOKE_ERRORS) {
+    const env = { ...process.env, ARES_ERROR_INBOX: errorInboxFile() };
+    const runIt = (exe, args) => new Promise((r) => spawn(exe, args, { env, windowsHide: true, cwd: resolve(here, '..', '..') }).on('exit', r));
+    const ec = { inbox: errorInboxFile() };
+    ec.wrapperExit = await runIt(process.env.ARES_NODE || 'node', [resolve(here, '..', '..', 'scripts', 'ares-run.mjs'), 'node', '-e', '"console.error(\'prueba de humo\'); process.exit(4)"']);
+    const hook = resolve(here, '..', '..', 'scripts', 'ares-terminal.ps1').replace(/'/g, "''");
+    ec.hookExit = await runIt('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `. '${hook}'; Send-AresError (Get-AresFailure -Ok $false -Code 9 -CommandLine 'npm run build' -NewError $null)`]);
+    await new Promise((r) => setTimeout(r, 2500));
+    ec.notices = await js(`[...document.querySelectorAll('.msg .a-title')].map((t) => t.textContent).filter((t) => t.includes('🧯'))`);
+    await shot('term-error');
+    ec.ignored = await js(`(() => { const b = [...document.querySelectorAll('.msg .btn.no')].pop(); b?.click(); return !!b; })()`);
+    await new Promise((r) => setTimeout(r, 300));
+    ec.results = await js(`[...document.querySelectorAll('.msg .a-result')].map((r) => r.textContent)`);
+    ec.bogus = await js(`window.ares.analyzeError('te-999')`);
+    info.termErrors = ec;
+  }
+
+  // Recuperación (2026-11-15): renderer real caído y colgado; la ventana debe volver sola.
+  if (process.env.ARES_SMOKE_RECOVERY) {
+    const loaded = (ms) => new Promise((r) => {
+      const t = setTimeout(() => r(false), ms);
+      win.webContents.once('did-finish-load', () => { clearTimeout(t); r(true); });
+    });
+    const lastNotice = async () => {
+      await new Promise((r) => setTimeout(r, 300));
+      return js(`[...document.querySelectorAll('.msg')].map((m) => m.textContent).filter((t) => t.includes('Me recuperé')).pop() ?? null`);
+    };
+    const rc = {};
+    let back = loaded(15_000);
+    win.webContents.forcefullyCrashRenderer();
+    rc.crash = { reloaded: await back, notice: await lastNotice(), api: await js('typeof window.ares') };
+    const t0 = Date.now();
+    back = loaded(90_000);
+    win.webContents.executeJavaScript('for (;;) {}').catch(() => {}); // cuelga el renderer
+    // Chromium solo declara "unresponsive" si hay entrada sin atender: simular al Señor moviendo el mouse.
+    const poke = setInterval(() => {
+      if (!win.isDestroyed()) win.webContents.sendInputEvent({ type: 'mouseMove', x: 200 + Math.round(Math.random() * 20), y: 300 });
+    }, 500);
+    const reloaded = await back;
+    clearInterval(poke);
+    rc.hang = { reloaded, seconds: (Date.now() - t0) / 1000, notice: reloaded ? await lastNotice() : null };
+    rc.log = existsSync(recoveryLogFile())
+      ? readFileSync(recoveryLogFile(), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).map((e) => `${e.event}:${e.reason ?? ''}:${e.action}`)
+      : [];
+    info.recovery = rc;
+  }
   writeFileSync(join(dir, 'report.json'), JSON.stringify({ info, errors, e2e }, null, 2));
   app.quit();
 }
 
 app.on('second-instance', () => { if (win) win.show(); });
-app.on('before-quit', () => { bridge.cancel(); tts.stop(); kws.stop(); });
+app.on('before-quit', () => { quitting = true; bridge.cancel(); tts.stop(); kws.stop(); });
+app.on('will-quit', () => { hotkey.unregister(); errorInbox?.stop(); });
 app.on('window-all-closed', () => app.quit());

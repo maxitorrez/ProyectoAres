@@ -7,7 +7,7 @@ import { homedir } from 'node:os';
 import { createAgentBridge, buildPersona } from '../src/main/agent-bridge.js';
 import { findTaskObserverDir } from '../src/core/plugin-locator.js';
 
-const VAULT = 'C:/Users/maxit/OneDrive/Escritorio/IA Ares';
+const VAULT = 'P:/Desarrollos';
 const TMP = process.env.TEMP;
 const events = [];
 
