@@ -7,6 +7,7 @@ import { createSpeaker } from './speaker.js';
 import { createMic } from './mic.js';
 import { normalizeListen } from '../core/voice-commands.js';
 import { micAction, hasAudioInput, showMicButton } from '../core/mic-policy.js';
+import { listenDevices, sameDevices } from '../core/mic-devices.js';
 import { renderUsagePanel, limitNotice } from '../core/usage-panel.js';
 import { formatTokens } from '../core/usage-report.js';
 import { CHAT_MODES, normalizeChatMode } from '../core/chat-route.js';
@@ -175,7 +176,7 @@ const mic = createMic({
     if (err?.name === 'NotFoundError') { $('listen-hint').textContent = '· sin micrófono'; return; }
     addMessage('activity', `ℹ️ Micrófono: ${escapeHtml(err?.message ?? String(err))}`);
   },
-  onEnded: () => syncListening(), // desconectado o cambiado: se reengancha al predeterminado
+  onEnded: () => syncListening(), // desconectado o cambiado: se reengancha a los que haya
 });
 
 function applyListen(next) {
@@ -190,18 +191,33 @@ let syncing = Promise.resolve();
 function syncListening() {
   syncing = syncing.then(async () => {
     let hasMic = true;
-    try { hasMic = hasAudioInput(await navigator.mediaDevices.enumerateDevices()); } catch { /* se intenta igual */ }
+    let wanted = [{ deviceId: 'default', label: '' }];
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      hasMic = hasAudioInput(devices);
+      wanted = listenDevices(devices);
+    } catch { /* se intenta igual con el predeterminado */ }
+    const ids = wanted.map((d) => d.deviceId);
     const action = micAction({
       mode: listen.mode, wakeAvailable, recording, hasMic, listening: mic.mode === 'listen', trackLive: mic.live,
+      devicesChanged: mic.mode === 'listen' && !sameDevices(mic.devices, ids),
     });
     if (action === 'stop' || action === 'restart') {
       mic.stopListening();
       stage.dataset.listening = 'false';
     }
     if (action === 'start' || action === 'restart') {
-      if (await mic.startListening()) {
+      if (await mic.startListening(ids.length ? ids : ['default'])) {
         stage.dataset.listening = 'true';
-        $('listen-hint').textContent = mic.label ? `· ${mic.label.replace(/^(Default|Predeterminado) - /i, '').slice(0, 40)}` : '';
+        const names = mic.labels.map((l) => l.replace(/^(Default|Predeterminado) - /i, '').replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)$/i, ''));
+        $('listen-hint').textContent = names.length ? `· ${names.length > 1 ? `${names.length} micrófonos: ` : ''}${names.join(', ').slice(0, 60)}` : '';
+        $('listen-hint').title = names.join('\n');
+        // Sin permiso previo, Chromium no da los ids reales hasta abrir uno: con el permiso ya dado,
+        // se vuelve a mirar para sumar los demás micrófonos.
+        if (ids.length === 1 && ids[0] === 'default') {
+          const now = listenDevices(await navigator.mediaDevices.enumerateDevices().catch(() => []));
+          if (now.length && !sameDevices(now.map((d) => d.deviceId), ids)) queueMicrotask(() => syncListening());
+        }
       }
     }
     if (!hasMic && listen.mode === 'wake') $('listen-hint').textContent = '· sin micrófono';

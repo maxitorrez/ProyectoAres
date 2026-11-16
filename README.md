@@ -135,6 +135,7 @@ Ares es una mascota de escritorio animada, con la estética del dios griego de l
 | Pronombres («abrila», «movelo a…», «borralo») | Evolución etapa 3 | `core/task-router.js` | TP-01 a TP-03 |
 | Pedidos de varios pasos: división conservadora, «ahí», una aprobación, se detiene al fallar; mixtos → Claude | Evolución etapa 4 (2026-11-15) | `core/task-plan.js`, `core/task-router.js`, `main/agent-bridge.js` (`runPlan`) | `tests/task-plan.test.js` (TP-04 a TP-15), ABR-12 a ABR-14 + humo `ARES_SMOKE_PLAN=1` (disco real) |
 | Apps instaladas en el catálogo (WhatsApp, Teams, Zoom, Outlook, Terminal, Store, Reloj, Cámara, Recortes, Chrome, Edge) por AppID | Pedido 2026-11-16 | `core/capabilities.js` (`appx`, `isAppxId`), `main/capabilities-server.js` | CP-18, CS-15, CS-16 (ataque de AppID), 6 frases nuevas en `router-golden.json` + lanzamiento real (Reloj 3/3, Zoom con espacios) |
+| Escuchar por todos los micrófonos a la vez; la misma frase en dos micrófonos se atiende una vez (la más fuerte); reenganche si se conecta o quita uno | Pedido 2026-11-16 | `core/mic-devices.js`, `core/mic-policy.js` (`devicesChanged`), `renderer/mic.js`, `renderer/renderer.js` | `tests/mic-devices.test.js` (MD-01 a MD-09), MP-08 + humo `ARES_SMOKE_MIC` («2 micrófonos: AirPods, HoverCam», 0 errores) |
 | Responder al ser nombrado: «…, Ares», «che Ares, …», o «Ares» en medio de una frase de ≤ 8 palabras | Pedido 2026-11-16 (cambio de requisito sobre VO-03, VO-12, VO-15, LI-04) | `core/voice-commands.js` (`locate`, `MENTION_MAX_WORDS`), `main/listener.js` | VO-17 a VO-20, VO-13, LI-15, LI-16 (ataque: frase larga de TV), LI-17 |
 
 ## 8. Cómo usar
@@ -319,6 +320,8 @@ Por elección del Señor, la voz por defecto pasa a ser **Asistente**: `es_ES-da
 | Todo el proyecto | ✅ 637/637 (`npm test`) |
 | Router con Ollama real (`ARES_ROUTER_EVAL=1`) | 118/119 y luego 119/119: la que varió es una frase que depende del modelo; las 6 nuevas se resuelven por reglas |
 | Lanzamiento real por AppID (`spawn('explorer.exe', ['shell:AppsFolder\\<id>'], { detached: true })`) | ✅ Reloj 3/3 y Zoom (AppID con espacios). Sin `detached` no abre (0/2) |
+
+**Todos los micrófonos (mismo día, tras «no me escucha»):** el micrófono predeterminado (HoverCam) no captaba la voz del Señor. Ares ahora escucha **todos** los micrófonos a la vez (sin los alias «Default/Communications» de Windows), cada uno con su detector de voz; si dos captan la misma frase en 0,5 s, se atiende una vez, la más fuerte. Pulsar 🎤 sigue grabando con el predeterminado. 🎭 → Escucha muestra «· 2 micrófonos: …». **Efecto conocido:** mientras Ares escucha, unos auriculares Bluetooth (AirPods) quedan en modo manos libres, con menos calidad de sonido; si molesta, se puede excluir el Bluetooth. Ctrl+0 no respondía porque Ares estaba cerrado (sin registro de caída: cierre ordenado); reabierto, el atajo queda tomado (verificado con `RegisterHotKey`).
 
 **Cambio de requisito:** antes «Ares» en medio de la frase no despertaba (VO-03), a propósito. Ahora despierta en frases de ≤ 8 palabras; en las largas sigue sin despertar (LI-16) y Whisper confirma siempre lo que propone Vosk. «Seguí, Ares» pasa a ser una orden válida, confirmada por Whisper (LI-17). **Riesgo residual:** más activaciones falsas con diálogos cortos ajenos («¿viste a Ares?»); si molesta, se baja `MENTION_MAX_WORDS` o se vuelve a «solo al comienzo».
 

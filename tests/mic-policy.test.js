@@ -31,6 +31,13 @@ describe('mic-policy: escucha automática', () => {
   });
 
   // Pedido del Señor (2026-11-06): con la escucha automática no debe verse ni marcarse el 🎤.
+  it('MP-08 escuchando, si cambia el conjunto de micrófonos se reengancha a todos', () => {
+    const base = { mode: 'wake', wakeAvailable: true, recording: false, hasMic: true, listening: true, trackLive: true };
+    expect(micAction({ ...base, devicesChanged: true })).toBe('restart');
+    expect(micAction({ ...base, devicesChanged: false })).toBe('none');
+    expect(micAction({ ...base, listening: false, devicesChanged: true })).toBe('start');
+  });
+
   it('MP-07 el botón 🎤 se ve solo en el modo «Pulsar 🎤»', () => {
     expect(showMicButton('wake')).toBe(false);
     expect(showMicButton('off')).toBe(false);

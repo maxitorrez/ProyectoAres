@@ -1,6 +1,6 @@
 # Resumen — ProyectoAres (mascota de escritorio "Ares")
 
-Actualizado: 2026-11-16 11:10 · Versión: v0.1.0 · Estado: validado para uso personal; etapas 1 a 4 en `528e354`; apps nuevas + «Ares» al ser nombrado **sin commit**
+Actualizado: 2026-11-16 17:36 · Versión: v0.1.0 · Estado: validado para uso personal; etapas 1 a 4 en `528e354`; apps + nombrado en `9d91ffe`; escucha por todos los micrófonos en commit y subida
 
 > Leer esto primero. Abrir otros archivos solo si el próximo paso lo requiere. Detalle de uso y validación: `README.md`.
 
@@ -9,7 +9,9 @@ Actualizado: 2026-11-16 11:10 · Versión: v0.1.0 · Estado: validado para uso p
 - **Último cambio (2026-11-16, mañana):** dos pedidos del Señor. Están **sin commit**.
   - **Apps instaladas al catálogo:** se agregaron WhatsApp, Teams, Zoom, Outlook, Terminal, Store/tienda, Reloj/alarmas, Cámara, Recortes, Chrome y Edge. Se abren con el tipo nuevo `appx`, que lanza `explorer.exe shell:AppsFolder\<AppID>` con `detached`. El AppID se valida con `isAppxId`. Spotify no está instalado en este equipo, así que no se agregó.
   - **Ares responde al ser nombrado:** sigue valiendo al comienzo, y ahora también con un saludo delante («che/hola Ares»), al final («…, Ares») o en medio de una frase de hasta 8 palabras (`MENTION_MAX_WORDS`, en `core/voice-commands.js`). Si va en medio, la frase pasa entera. «Ares» solo ya respondía «Diga, Señor.».
-  - Resultado: 637/637. Router con Ollama: 118/119 y luego 119/119. Lanzamiento real por AppID: Reloj 3/3 y Zoom OK.
+  - Resultado: 637/637. Router con Ollama: 118/119 y luego 119/119. Lanzamiento real por AppID: Reloj 3/3 y Zoom OK. Commit `9d91ffe`, subido.
+  - **Después, «no me escucha»:** el HoverCam (el micrófono predeterminado) no captaba su voz. Ares ahora **escucha todos los micrófonos a la vez**: `core/mic-devices.js` (`listenDevices`, `createSegmentMerger`) y `renderer/mic.js` reescrito, con una captura y un detector de voz por dispositivo; la misma frase oída por dos micrófonos se atiende una vez. 647/647. El humo real abre «2 micrófonos: AirPods, HoverCam». **Sin commit.**
+  - Ctrl+0 «no respondía» porque Ares estaba cerrado. Se reabrió y el atajo quedó tomado.
 - **Cambio anterior (2026-11-16, temprano):** etapas 3 y 4 de la evolución.
   - **Etapa 3, memoria compartida** (`core/shared-context.js`): Claude recibe un bloque `<local>` con lo hecho y charlado en local desde su última respuesta (10 entradas, 300 caracteres, como datos). La charla local recibe los turnos de Claude con `localChat.remember`. Los pronombres «abrila», «movelo a…» y «borralo» usan el último objeto, que dura 5 minutos.
   - **Etapa 4, varios pasos** (`core/task-plan.js` + `runPlan` en el puente): división conservadora; si todas las partes son acciones, gana el plan. «Ahí» toma la carpeta del paso anterior. Una sola aprobación, con «Confirmo» válido; borrar y cerrar piden su clic. Si un paso falla, se detiene. Si un paso necesita a Claude, Claude coordina el pedido entero.
@@ -20,7 +22,7 @@ Actualizado: 2026-11-16 11:10 · Versión: v0.1.0 · Estado: validado para uso p
   - **Etapa 2, Task Router:** `core/task-router.js` aplica reglas, luego manda programación a Claude, luego deriva la charla y por último consulta a Ollama con JSON fijo (`main/intent-local.js`). Tiene guardas de verbo y de negación. Las aclaraciones valen 2 minutos en `agent-bridge`.
   - Resultado: 580/580 pruebas. Conjunto de 102 frases: **100 %** con Ollama real, unos 0,9 s cuando consulta al modelo. **20/20 en frases nuevas**, tras corregir «no cierres…» y «dale play». El humo real `ARES_SMOKE_ACTIONS` dio OK y el humo anterior no tuvo regresiones.
   - yt-dlp 2026.10.26 instalado con winget.
-- **En curso:** commit de las apps y del nombrado, cuando el Señor lo apruebe. Las cuatro etapas ya están en commit y subidas (`8b0ddb4`, `528e354`).
+- **En curso:** nada sin commit. La escucha por todos los micrófonos quedó en commit y subida (2026-11-16). Pendiente de aprobación: acceso directo del menú Inicio con Ctrl+0 (o Ctrl+Alt+0) para abrir Ares aunque esté cerrado.
 - **Próximo paso:** que el Señor reinicie Ares y pruebe por voz:
   - «abrí whatsapp, Ares»
   - «che Ares, abrí el reloj»
@@ -133,6 +135,10 @@ Flujo principal: clic en Ares → chat → IPC `ares:send` → `agent-bridge` �
 
 - `spawn('explorer.exe', ['shell:AppsFolder\\<AppID>'])` **sin** `detached` no abre la app (0/2 veces); con `detached: true` la abrió 3/3. Al medir, esperar ~8 s: la primera apertura en frío tarda.
 - Con el nombre aceptado en cualquier posición, «O de ares abrir…» (Whisper) se leía como mención en medio → `stripWake` prefiere la grafía mal escrita al comienzo (`fuzzyWakeEnd`) antes que una mención en medio.
+- `taskkill /PID <ares> /T` (sin `/F`) **no** cierra Ares; para reiniciarlo hace falta `/T /F` (también cierra Vosk). Abrir `Ares.lnk` con Ares ya abierto solo lo trae al frente (instancia única).
+- ¿Ares tiene Ctrl+0? Probar `RegisterHotKey(Ctrl+0)` desde PowerShell: si se puede registrar, nadie lo tiene (Ares está cerrado o falló).
+- Los humos (`ARES_SMOKE_DIR`) corren junto al Ares abierto sin cerrarlo (otro `userData` → otro candado).
+- Abrir el micrófono de unos AirPods los pasa a modo manos libres (peor sonido) mientras Ares escucha.
 - `LEAD` no debe quitar `¿`/`¡`: «Oye Ares, ¿qué hora es?» perdía el `¿` (VO-02).
 
 ## 8. Pendientes
@@ -146,7 +152,10 @@ Flujo principal: clic en Ares → chat → IPC `ares:send` → `agent-bridge` �
 - [x] Apps instaladas al catálogo `DEFAULT_APPS` (2026-11-16); Spotify, cuando se instale
 - [x] «Ares» responde al ser nombrado (2026-11-16)
 - [ ] Prueba con micrófono del Señor del nombrado (activaciones falsas con la TV)
-- [ ] Commit de apps + nombrado
+- [x] Commit de apps + nombrado (`9d91ffe`)
+- [x] Escuchar por todos los micrófonos (2026-11-16)
+- [x] Commit de la escucha por todos los micrófonos (2026-11-16, subido)
+- [ ] Opcional: excluir el micrófono Bluetooth si el modo manos libres molesta
 - [x] Recuperar la ventana si muere o se cuelga el renderer (2026-11-15; incidente 2026-11-12)
 - [x] Ctrl+0, inicio con Windows y errores de terminal — README §9 (2026-11-15)
 - [x] Aprobación del panel 📊 y prueba de cámara (el Señor las dio por probadas 2026-11-15)
@@ -163,4 +172,4 @@ Flujo principal: clic en Ares → chat → IPC `ares:send` → `agent-bridge` �
 - 2026-11-15 — Recuperación de ventana, Ctrl+0, inicio con Windows (🎭) y errores de terminal (PowerShell + `ares-vigilar`); 417/417 y humo real combinado OK; commit `a9f5540`.
 - 2026-11-15 — Evolución etapas 1 y 2: catálogo de 15 acciones + Task Router (reglas → Claude → charla → Ollama JSON); 580/580, 102/102 y 20/20 frases nuevas con Ollama real, humo de acciones en disco real OK; commit `8b0ddb4`.
 - 2026-11-16 — Etapas 3 y 4: memoria compartida, pronombres y planes de varios pasos; hook `bloquear-escritura-shell` instalado; 621/621, 113/113 y 10/10 compuestas nuevas; humo de plan en disco real OK; commit `528e354` subido.
-- 2026-11-16 — 11 apps instaladas al catálogo (tipo `appx`) y «Ares» responde al ser nombrado (≤ 8 palabras); 637/637, router 119/119, apertura real por AppID OK; sin commit.
+- 2026-11-16 — 11 apps instaladas al catálogo (tipo `appx`) y «Ares» responde al ser nombrado (≤ 8 palabras); 637/637, router 119/119, apertura real por AppID OK; commit `9d91ffe`. Luego, la escucha por todos los micrófonos (647/647, humo con 2 micrófonos), en commit y subida.
