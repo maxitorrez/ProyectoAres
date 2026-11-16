@@ -6,6 +6,10 @@ import { STATES, stateForMessage } from '../core/avatar-state.js';
 import { extractText } from '../core/message-text.js';
 import { requiresApproval, describeToolRequest, summarizeToolInput } from '../core/permission-policy.js';
 import { routeFor, isEscalation, normalizeChatMode } from '../core/chat-route.js';
+import { describeAction } from '../core/actions.js';
+
+const PENDING_MS = 120_000; // una aclaración vale 2 minutos
+const LOCAL_ONLY_TEXT = 'Eso necesita a Claude, Señor, y estoy en modo Local. Cambie el modo a Automático o Claude en el vestuario 🎭.';
 
 export const ARES_PERSONA = [
   'Sos Ares, la mascota de escritorio del Señor Torres, con la estética del dios griego de la guerra.',
@@ -34,7 +38,9 @@ function spentTokens(u) {
 export function createAgentBridge({
   queryFn, emit, getCwd, persona = ARES_PERSONA, trustedWorkspace, getEnv, mcpServers, voiceApprovable,
   localChat, getChatMode, // opcionales: charla corta con Ollama (0 tokens del plan)
+  router, runner, now = Date.now, // opcionales: Task Router y acciones locales (2026-11-15)
 }) {
+  let pendingAsk = null; // { pending, at }: aclaración en curso
   let busy = false;
   let sessionId;
   let state = STATES.IDLE;
@@ -49,21 +55,27 @@ export function createAgentBridge({
     }
   };
 
-  async function canUseTool(toolName, input) {
-    if (!requiresApproval(toolName, input, { workspace: trustedWorkspace })) return { behavior: 'allow', updatedInput: input };
-
+  /** Burbuja de aprobación; resuelve true/false. `voiceOk` = «Confirmo» la puede aprobar. */
+  async function askApproval({ toolName, title, detail, voiceOk = false }) {
     const id = randomUUID();
-    let voiceOk = false;
-    try { voiceOk = Boolean(voiceApprovable?.(toolName, input)); } catch { voiceOk = false; }
     if (voiceOk) voiceOkIds.add(id);
     const approved = await new Promise((resolve) => {
       pending.set(id, resolve);
       setState(STATES.WAITING);
-      emit('approval', { id, toolName, voiceOk, ...describeToolRequest(toolName, input) });
+      emit('approval', { id, toolName, voiceOk: Boolean(voiceOk), title, detail });
     });
     pending.delete(id);
     voiceOkIds.delete(id);
     setState(STATES.WORKING);
+    return approved;
+  }
+
+  async function canUseTool(toolName, input) {
+    if (!requiresApproval(toolName, input, { workspace: trustedWorkspace })) return { behavior: 'allow', updatedInput: input };
+
+    let voiceOk = false;
+    try { voiceOk = Boolean(voiceApprovable?.(toolName, input)); } catch { voiceOk = false; }
+    const approved = await askApproval({ toolName, voiceOk, ...describeToolRequest(toolName, input) });
     return approved
       ? { behavior: 'allow', updatedInput: input }
       : { behavior: 'deny', message: `El Señor rechazó el uso de ${toolName}. No lo ejecutes; proponé una alternativa o preguntá.` };
@@ -106,6 +118,66 @@ export function createAgentBridge({
     return { ok: true, route: 'local' };
   }
 
+  /** Respuesta local sin modelo (aclaración, motivo, resultado de una acción). */
+  function say(text, { route, ok = true, spentModel } = {}) {
+    setState(STATES.TALKING);
+    emit('text', text);
+    if (spentModel) emit('spent', { input: 0, output: 0, cacheWrite: 0, cacheRead: 0, total: 0, local: true, model: spentModel });
+    emit('done', { text, isError: false });
+    setState(ok ? STATES.SUCCESS : STATES.ERROR);
+    return { ok: true, route };
+  }
+
+  async function runLocalAction(d) {
+    setState(STATES.WORKING);
+    const desc = describeAction(d.action, d.params);
+    emit('activity', { toolName: d.action, summary: desc.detail.replace(/\s*\n\s*/g, ' ') });
+    const res = await runner.run(d.action, d.params, { actionId: randomUUID() });
+    if (res.missing) {
+      pendingAsk = { pending: { action: d.action, params: d.params, missing: res.missing }, at: now() };
+      return { ...say(res.text, { route: 'clarify' }), action: d.action };
+    }
+    const text = res.ok ? `✅ ${res.text}` : res.rejected ? res.text : `⚠️ ${res.text}`;
+    const model = d.source === 'rules' ? 'reglas' : (localChat?.model ?? 'local');
+    const out = say(text, { route: 'action', ok: Boolean(res.ok || res.rejected), spentModel: model });
+    if (res.rejected) setState(STATES.IDLE);
+    return { ...out, action: d.action, result: { ok: Boolean(res.ok) } };
+  }
+
+  /** Task Router: resuelve en local o devuelve null para seguir con Claude. */
+  async function sendRouted(prompt, abortController) {
+    let mode;
+    try { mode = normalizeChatMode(getChatMode?.()); } catch { mode = normalizeChatMode(undefined); }
+    let d = null;
+    if (pendingAsk && now() - pendingAsk.at < PENDING_MS) {
+      try { d = router.fill(pendingAsk.pending, prompt) ?? null; } catch { d = null; }
+    }
+    pendingAsk = null;
+    if (!d) {
+      try { d = await router.route(prompt, mode); } catch { d = { kind: 'claude' }; }
+    }
+    switch (d?.kind) {
+      case 'action':
+        return runLocalAction(d);
+      case 'clarify':
+        if (d.pending) pendingAsk = { pending: d.pending, at: now() };
+        return say(d.question, { route: 'clarify' });
+      case 'invalid':
+        return say(`⚠️ ${d.reason}`, { route: 'invalid' });
+      case 'local-only':
+        return say(LOCAL_ONLY_TEXT, { route: 'local' });
+      case 'chat':
+        if (localChat) {
+          const res = await sendLocal(prompt, mode, abortController);
+          if (res) return res;
+          setState(STATES.THINKING);
+        }
+        return null;
+      default:
+        return null;
+    }
+  }
+
   async function send(prompt, { action } = {}) {
     if (busy) return { ok: false, reason: 'busy' };
     busy = true;
@@ -113,7 +185,10 @@ export function createAgentBridge({
     setState(STATES.THINKING);
 
     try {
-      if (localChat) {
+      if (router && runner && !action) {
+        const res = await sendRouted(prompt, abortController);
+        if (res) return res;
+      } else if (localChat) {
         let mode;
         try { mode = getChatMode?.(); } catch { mode = undefined; }
         if (routeFor(prompt, mode, { action }) === 'local') {
@@ -199,12 +274,13 @@ export function createAgentBridge({
 
   function reset() {
     sessionId = undefined;
+    pendingAsk = null;
     localChat?.reset();
     setState(STATES.IDLE);
   }
 
   return {
-    send, cancel, resolveApproval, reset,
+    send, cancel, resolveApproval, reset, askApproval,
     get busy() { return busy; },
     get sessionId() { return sessionId; },
     get state() { return state; },

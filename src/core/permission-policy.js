@@ -1,6 +1,7 @@
 // Política "pide aprobación": lectura libre, todo lo demás requiere confirmación.
 import { isTaskObserverCommand, isTaskObserverWrite } from './task-observer-policy.js';
-import { capabilityKind } from './capabilities.js';
+import { capabilityKind, capabilityLevel, MCP_PREFIX } from './capabilities.js';
+import { describeAction } from './actions.js';
 
 const READ_ONLY_TOOLS = new Set([
   'Read', 'Glob', 'Grep', 'LS', 'WebSearch', 'WebFetch', 'TodoWrite', 'Skill', 'ToolSearch',
@@ -17,6 +18,7 @@ export function requiresApproval(toolName, input, ctx = {}) {
   if (READ_ONLY_TOOLS.has(toolName)) return false;
   if (READ_ONLY_MCP.some((re) => re.test(toolName))) return false;
   if (capabilityKind(toolName) === 'query') return false; // capacidades propias de Ares que solo consultan
+  if (toolName.startsWith(MCP_PREFIX) && capabilityLevel(toolName) === 'free') return false; // decisión 2026-11-15
   // Task Observer dentro de Ares (opción 1): solo lo verificado pieza por pieza.
   if (toolName === 'Bash' && isTaskObserverCommand(input?.command, ctx)) return false;
   if ((toolName === 'Write' || toolName === 'Edit') && isTaskObserverWrite(input?.file_path, ctx)) return false;
@@ -57,7 +59,12 @@ export function describeToolRequest(toolName, input) {
       const args = Array.isArray(i.argumentos) ? i.argumentos.map((a) => (/\s/.test(String(a)) ? `"${a}"` : String(a))) : [];
       return { title: 'Ejecutar script', detail: clip([String(i.nombre ?? ''), ...args].join(' ')) };
     }
-    default:
+    default: {
+      if (toolName.startsWith(MCP_PREFIX) && capabilityLevel(toolName)) {
+        const d = describeAction(toolName.slice(MCP_PREFIX.length), i);
+        return { title: d.title, detail: clip(d.detail) };
+      }
       return { title: `Usar ${toolName}`, detail: clip(JSON.stringify(i, null, 2)) };
+    }
   }
 }

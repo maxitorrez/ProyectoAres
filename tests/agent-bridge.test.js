@@ -221,9 +221,10 @@ describe('agent-bridge', () => {
   });
 
   it('AB-20 la aprobación indica si se puede confirmar por voz (voiceOk)', async () => {
-    const voiceApprovable = vi.fn((tool) => tool === 'mcp__ares__abrir_app');
+    // 2026-11-15: abrir_app ya no pide aprobación (permisos escalonados); se usa crear_carpeta («Confirmo»).
+    const voiceApprovable = vi.fn((tool) => tool === 'mcp__ares__crear_carpeta');
     const { bridge, of } = setup(async (options) => {
-      await options.canUseTool('mcp__ares__abrir_app', { nombre: 'calculadora' }, { signal: new AbortController().signal });
+      await options.canUseTool('mcp__ares__crear_carpeta', { ruta: 'C:\\x' }, { signal: new AbortController().signal });
       await options.canUseTool('Bash', { command: 'rm x' }, { signal: new AbortController().signal });
       return ok('x');
     }, { voiceApprovable });

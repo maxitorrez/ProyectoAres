@@ -22,6 +22,8 @@ export function formatAuditEntry(entry) {
     ts: typeof e.ts === 'string' ? e.ts : new Date().toISOString(),
     tool: clean(e.tool ?? ''),
     kind: clean(e.kind ?? ''),
+    ...(e.level != null ? { level: clean(String(e.level)) } : {}),
+    ...(e.actionId != null ? { actionId: clean(String(e.actionId)) } : {}),
     input: clean(e.input ?? {}),
     outcome: clean(e.outcome ?? ''),
     ...(e.detail != null ? { detail: clean(String(e.detail)) } : {}),

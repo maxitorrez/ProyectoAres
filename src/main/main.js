@@ -3,7 +3,12 @@ import { app, BrowserWindow, ipcMain, dialog, screen, shell, session, globalShor
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve, extname } from 'node:path';
 import { existsSync, readFileSync, readdirSync, statSync, mkdirSync, appendFileSync, realpathSync } from 'node:fs';
-import { spawn } from 'node:child_process';
+import { spawn, execFile as execFileCb } from 'node:child_process';
+import { createLocalActions } from './local-actions.js';
+import { createActionRunner } from './action-runner.js';
+import { createIntentClassifier } from './intent-local.js';
+import { routeRequest, fillPending } from '../core/task-router.js';
+import { buildRoots } from '../core/actions.js';
 import { query, tool, createSdkMcpServer } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { homedir, hostname, freemem, totalmem, uptime } from 'node:os';
@@ -110,10 +115,69 @@ const handlers = createCapabilityHandlers({
     emit('capability', { tool: entry.tool, outcome: entry.outcome });
   },
 });
-const aresMcp = createAresMcpServer({ handlers, sdk: { tool, createSdkMcpServer }, z });
+/* ---------- Catálogo de acciones y Task Router (evolución, etapas 1 y 2 — 2026-11-15) ---------- */
+// Sin shell: devuelve stdout y el código; solo rechaza si el programa no arrancó o se cortó por tiempo.
+const execFileP = (cmd, args, opts = {}) => new Promise((resolveP, reject) => {
+  execFileCb(cmd, args, { windowsHide: true, encoding: 'utf8', maxBuffer: 1 << 20, ...opts, shell: false }, (err, stdout, stderr) => {
+    if (err && (err.killed || typeof err.code !== 'number')) return reject(err);
+    resolveP({ stdout, stderr, code: err ? err.code : 0 });
+  });
+});
+// yt-dlp de winget (2026-11-15): winget no dejó atajo en PATH; se busca en su carpeta de paquetes.
+function findYtDlp() {
+  if (process.env.ARES_YTDLP && existsSync(process.env.ARES_YTDLP)) return process.env.ARES_YTDLP;
+  const base = join(process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'Microsoft', 'WinGet');
+  const link = join(base, 'Links', 'yt-dlp.exe');
+  if (existsSync(link)) return link;
+  try {
+    const pkg = readdirSync(join(base, 'Packages')).find((d) => d.toLowerCase().startsWith('yt-dlp.yt-dlp_'));
+    if (pkg && existsSync(join(base, 'Packages', pkg, 'yt-dlp.exe'))) return join(base, 'Packages', pkg, 'yt-dlp.exe');
+  } catch { /* sin winget */ }
+  return null;
+}
+const YTDLP = findYtDlp();
+const getApps = () => ({ ...DEFAULT_APPS, ...normalizeApps(config?.apps, { home: homedir(), exists: existsSync }) });
+let placesCache = null;
+const places = () => {
+  if (!placesCache) {
+    const get = (k) => { try { return app.getPath(k); } catch { return null; } };
+    placesCache = Object.fromEntries(Object.entries({
+      escritorio: get('desktop'), documentos: get('documents'), descargas: get('downloads'),
+      musica: get('music'), imagenes: get('pictures'), videos: get('videos'),
+    }).filter(([, v]) => v));
+  }
+  return placesCache;
+};
+// Carpetas permitidas (decisión del Señor 2026-11-15): las suyas + P:\.
+const actionCtx = () => ({ home: homedir(), places: places(), roots: buildRoots(places(), existsSync('P:\\') ? ['P:\\'] : []), apps: getApps() });
+const localActions = createLocalActions({
+  openExternal: (u) => shell.openExternal(u),
+  trashItem: (p) => shell.trashItem(p),
+  execFile: execFileP,
+  ytDlp: YTDLP,
+  get roots() { return actionCtx().roots; },
+  home: homedir(),
+});
+const actionRunner = createActionRunner({
+  getCtx: actionCtx,
+  executors: localActions,
+  legacy: handlers,
+  realpath: (p) => realpathSync.native(p),
+  requestApproval: (req) => bridge.askApproval(req),
+  log: (entry) => {
+    try { appendFileSync(auditFile(), formatAuditEntry(entry), 'utf8'); } catch { /* el registro no frena la acción */ }
+    emit('capability', { tool: entry.tool, outcome: entry.outcome });
+  },
+});
+// Claude usa las mismas acciones: ya aprobadas en canUseTool, pasan por el mismo ejecutor.
+const toMcp = (r) => ({ content: [{ type: 'text', text: r.text ?? '' }], ...(r.ok ? {} : { isError: true }) });
+const mcpHandlers = { ...handlers };
+for (const name of Object.keys(localActions)) mcpHandlers[name] = async (args) => toMcp(await actionRunner.run(name, args, { preApproved: true }));
+const aresMcp = createAresMcpServer({ handlers: mcpHandlers, sdk: { tool, createSdkMcpServer }, z });
 
 const CAPABILITY_PERSONA = ' Tenés herramientas propias en el equipo del Señor (servidor MCP "ares"): listar_apps, abrir_app, abrir_ruta, '
-  + `listar_scripts, ejecutar_script (scripts de ${SCRIPTS_DIR}) e info_sistema. Para abrir programas, carpetas o documentos usá esas herramientas, no Bash.`;
+  + `listar_scripts, ejecutar_script (scripts de ${SCRIPTS_DIR}), info_sistema, abrir_web, buscar_web, musica, buscar_archivo, `
+  + 'crear_carpeta, copiar, mover, borrar (a la papelera) y cerrar_app. Para esas tareas usá esas herramientas, no Bash.';
 
 /* ---------- Charla corta local (Ollama, 0 tokens del plan) — 2026-11-10 ---------- */
 // gemma4:e2b: ~2 s por respuesta corta en CPU con el modelo cargado y buen español (medido 2026-11-10).
@@ -124,10 +188,21 @@ const localChat = createLocalChat({
   persona: ARES_PERSONA,
 });
 const chatMode = () => normalizeChatMode(config?.chatMode);
+const intentClassifier = createIntentClassifier({
+  model: LOCAL_MODEL,
+  baseUrl: process.env.ARES_OLLAMA_URL || 'http://127.0.0.1:11434',
+  apps: Object.keys(DEFAULT_APPS),
+});
+const taskRouter = {
+  route: (text, mode) => routeRequest(text, { mode, ctx: actionCtx(), classify: (t) => intentClassifier.classify(t) }),
+  fill: (pending, text) => fillPending(pending, text, actionCtx()),
+};
 
 const bridge = createAgentBridge({
   localChat,
   getChatMode: chatMode,
+  router: taskRouter,
+  runner: actionRunner,
   queryFn: query,
   emit,
   getCwd: () => (existsSync(config.cwd) ? config.cwd : VAULT_ROOT),
@@ -739,6 +814,56 @@ async function runSmoke(dir) {
       hk.autostart.link = { target: l.target, args: l.args, cwd: l.cwd };
     } catch (err) { hk.autostart.link = { error: err.message }; }
     info.hotkey = hk;
+  }
+
+  // Acciones locales y Task Router (2026-11-15): frases reales → router → runner → disco real.
+  // Carpeta de prueba en Descargas; aprobaciones resueltas por la prueba; sin Claude.
+  if (process.env.ARES_SMOKE_ACTIONS) {
+    const { writeFileSync: wf, rmSync } = await import('node:fs');
+    const dir = join(app.getPath('downloads'), `ares-humo-${Date.now()}`);
+    mkdirSync(dir, { recursive: true });
+    wf(join(dir, 'a.txt'), 'a');
+    wf(join(dir, 'b.txt'), 'b');
+    const approvals = [];
+    const texts = [];
+    smokeTap = (type, payload) => {
+      if (type === 'approval') { approvals.push(`${payload.title}:${payload.voiceOk ? 'voz' : 'clic'}`); setTimeout(() => bridge.resolveApproval(payload.id, true), 100); }
+      if (type === 'text') texts.push(payload);
+    };
+    const ac = { dir, ytDlp: YTDLP, steps: [] };
+    const say = async (text) => {
+      const n = texts.length;
+      const r = await bridge.send(text);
+      ac.steps.push({ text, route: r.route, action: r.action, ok: r.result?.ok, reply: texts.slice(n).join(' | ').slice(0, 160) });
+    };
+    await say(`creá una carpeta Prueba en ${dir}`);
+    await say(`copiá a.txt de ${dir} a ${dir}\\Prueba`);
+    await say(`mové b.txt de ${dir} a ${dir}\\Prueba`);
+    await say(`borrá a.txt de ${dir}`);
+    await say('buscá el archivo ares-humo');
+    await say(`borrá la carpeta descargas`); // debe rechazarse sin preguntar
+    ac.disk = {
+      prueba: existsSync(join(dir, 'Prueba')), copia: existsSync(join(dir, 'Prueba', 'a.txt')), movido: existsSync(join(dir, 'Prueba', 'b.txt')),
+      bOrigen: existsSync(join(dir, 'b.txt')), aBorrado: !existsSync(join(dir, 'a.txt')),
+    };
+    const notepadOpen = async () => (await execFileP('tasklist', ['/FI', 'IMAGENAME eq notepad.exe', '/NH', '/FO', 'CSV'])).stdout.toLowerCase().includes('"notepad.exe"');
+    if (await notepadOpen()) ac.notepad = 'omitido: el Señor tiene el Bloc de notas abierto';
+    else {
+      await say('abrí el bloc de notas');
+      await new Promise((r) => setTimeout(r, 2500));
+      const opened = await notepadOpen();
+      await say('cerrá el bloc de notas');
+      ac.notepad = { opened, closed: !(await notepadOpen()) };
+    }
+    try {
+      const { stdout } = await execFileP(YTDLP, ['--get-id', '--no-warnings', '--no-playlist', '--', 'ytsearch1:Beatles Let It Be'], { timeout: 30_000 });
+      ac.ytId = stdout.trim();
+    } catch (err) { ac.ytId = `error: ${err.message}`; }
+    ac.approvals = approvals;
+    ac.audit = readFileSync(auditFile(), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((e) => e.actionId).map((e) => `${e.tool}:${e.outcome}`);
+    smokeTap = null;
+    try { rmSync(dir, { recursive: true, force: true }); } catch { /* limpieza */ }
+    info.actions = ac;
   }
 
   // Errores de terminal (2026-11-15): envoltorio y gancho reales escriben; Ares avisa. Sin Claude.

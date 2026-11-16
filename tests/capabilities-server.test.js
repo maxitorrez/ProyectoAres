@@ -167,6 +167,19 @@ describe('capabilities-server: servidor MCP', () => {
     expect(script.extras.annotations.readOnlyHint).toBe(false);
     expect(script.extras.annotations.destructiveHint).toBe(true);
   });
+
+  it('CS-14 cada herramienta tiene su esquema (con zod real) y las de solo clic se marcan destructivas', async () => {
+    const { z } = await import('zod');
+    const tools = [];
+    const sdk = { tool: (name, d, shape, handler, extras) => { tools.push({ name, shape, extras }); return {}; }, createSdkMcpServer: (o) => o };
+    const { h } = setup();
+    createAresMcpServer({ handlers: h, sdk, z });
+    for (const t of tools) expect(t.shape, t.name).toBeTypeOf('object');
+    expect(Object.keys(tools.find((t) => t.name === 'copiar').shape).sort()).toEqual(['destino', 'origen']);
+    expect(Object.keys(tools.find((t) => t.name === 'musica').shape)).toEqual(['consulta']);
+    for (const n of ['borrar', 'cerrar_app', 'ejecutar_script']) expect(tools.find((t) => t.name === n).extras.annotations.destructiveHint, n).toBe(true);
+    for (const n of ['copiar', 'abrir_web']) expect(tools.find((t) => t.name === n).extras.annotations.destructiveHint, n).toBe(false);
+  });
 });
 
 describe('audit-log', () => {
@@ -175,6 +188,12 @@ describe('audit-log', () => {
     expect(line.endsWith('\n')).toBe(true);
     expect(line.trim().split('\n')).toHaveLength(1);
     expect(JSON.parse(line)).toMatchObject({ ts: '2026-11-06T12:00:00Z', tool: 'abrir_app', kind: 'modify', input: { nombre: 'calc' }, outcome: 'ok' });
+  });
+
+  it('AL-04 conserva actionId y nivel de las acciones del catálogo (2026-11-15)', () => {
+    const e = JSON.parse(formatAuditEntry({ tool: 'borrar', kind: 'modify', level: 'click', actionId: 'a-1', input: {}, outcome: 'ok' }));
+    expect(e).toMatchObject({ level: 'click', actionId: 'a-1' });
+    expect(JSON.parse(formatAuditEntry({ tool: 't', outcome: 'ok' }))).not.toHaveProperty('actionId');
   });
 
   it('AL-02 recorta textos largos y oculta campos que parecen secretos', () => {

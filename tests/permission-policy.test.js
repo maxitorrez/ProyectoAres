@@ -31,14 +31,20 @@ describe('requiresApproval (CA5, R1, R2)', () => {
     expect(requiresApproval('Write', { file_path: `${ws}/otro.md` }, { workspace: ws })).toBe(true);
   });
 
-  it('PP-06 capacidades de Ares: consultas libres, modificaciones y desconocidas piden aprobación', () => {
-    expect(requiresApproval('mcp__ares__listar_apps')).toBe(false);
-    expect(requiresApproval('mcp__ares__listar_scripts')).toBe(false);
-    expect(requiresApproval('mcp__ares__info_sistema')).toBe(false);
-    expect(requiresApproval('mcp__ares__abrir_app')).toBe(true);
-    expect(requiresApproval('mcp__ares__abrir_ruta')).toBe(true);
-    expect(requiresApproval('mcp__ares__ejecutar_script')).toBe(true);
-    expect(requiresApproval('mcp__ares__inventada')).toBe(true);
+  // Cambio de requisito (decisión del Señor 2026-11-15, permisos escalonados): abrir apps, rutas,
+  // sitios, búsquedas y música ya no piden aprobación; antes abrir_app y abrir_ruta sí la pedían.
+  it('PP-06 capacidades de Ares: nivel "free" libre; "confirm", "click" y desconocidas piden aprobación', () => {
+    for (const n of ['listar_apps', 'listar_scripts', 'info_sistema', 'abrir_app', 'abrir_ruta', 'abrir_web', 'buscar_web', 'musica', 'buscar_archivo']) {
+      expect(requiresApproval(`mcp__ares__${n}`), n).toBe(false);
+    }
+    for (const n of ['crear_carpeta', 'copiar', 'mover', 'borrar', 'cerrar_app', 'ejecutar_script', 'inventada']) {
+      expect(requiresApproval(`mcp__ares__${n}`), n).toBe(true);
+    }
+  });
+
+  it('PP-06b describeToolRequest de las acciones nuevas usa el texto del catálogo', () => {
+    expect(describeToolRequest('mcp__ares__borrar', { ruta: 'C:\\a\\x' })).toEqual({ title: 'Mandar a la papelera', detail: 'C:\\a\\x' });
+    expect(describeToolRequest('mcp__ares__mover', { origen: 'C:\\a', destino: 'P:\\b' })).toEqual({ title: 'Mover', detail: 'C:\\a\n→ P:\\b' });
   });
 
   it('PP-04 nombre vacío o desconocido requiere aprobación (fail-safe)', () => {

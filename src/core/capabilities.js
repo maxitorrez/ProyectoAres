@@ -6,13 +6,24 @@ import { win32 } from 'node:path';
 
 export const MCP_PREFIX = 'mcp__ares__';
 
+// level (decisión del Señor 2026-11-15): free = sin confirmación; confirm = «Confirmo» o clic;
+// click = solo clic. Una acción nueva es una entrada nueva aquí + su validación en actions.js.
 export const CAPABILITIES = Object.freeze([
-  { name: 'listar_apps', kind: 'query', description: 'Lista las aplicaciones que Ares puede abrir (catálogo permitido).' },
-  { name: 'listar_scripts', kind: 'query', description: 'Lista los scripts de automatización disponibles en la carpeta de scripts de Ares.' },
-  { name: 'info_sistema', kind: 'query', description: 'Datos del equipo: nombre, hora local, memoria libre y tiempo encendido.' },
-  { name: 'abrir_app', kind: 'modify', description: 'Abre una aplicación del catálogo permitido por su nombre (ver listar_apps).' },
-  { name: 'abrir_ruta', kind: 'modify', description: 'Abre una carpeta o un documento con su programa predeterminado. Ruta absoluta; no abre ejecutables ni rutas sensibles.' },
-  { name: 'ejecutar_script', kind: 'modify', description: 'Ejecuta un script de la carpeta de scripts de Ares (ver listar_scripts), con argumentos simples opcionales.' },
+  { name: 'listar_apps', kind: 'query', level: 'free', description: 'Lista las aplicaciones que Ares puede abrir (catálogo permitido).' },
+  { name: 'listar_scripts', kind: 'query', level: 'free', description: 'Lista los scripts de automatización disponibles en la carpeta de scripts de Ares.' },
+  { name: 'info_sistema', kind: 'query', level: 'free', description: 'Datos del equipo: nombre, hora local, memoria libre y tiempo encendido.' },
+  { name: 'abrir_app', kind: 'modify', level: 'free', description: 'Abre una aplicación del catálogo permitido por su nombre (ver listar_apps).' },
+  { name: 'abrir_ruta', kind: 'modify', level: 'free', description: 'Abre una carpeta o un documento con su programa predeterminado. Ruta absoluta; no abre ejecutables ni rutas sensibles.' },
+  { name: 'ejecutar_script', kind: 'modify', level: 'click', description: 'Ejecuta un script de la carpeta de scripts de Ares (ver listar_scripts), con argumentos simples opcionales.' },
+  { name: 'abrir_web', kind: 'modify', level: 'free', description: 'Abre un sitio web (solo http/https) en el navegador predeterminado.' },
+  { name: 'buscar_web', kind: 'modify', level: 'free', description: 'Abre una búsqueda de Google con la consulta dada.' },
+  { name: 'musica', kind: 'modify', level: 'free', description: 'Busca la canción o artista en YouTube y abre el primer resultado reproduciéndose.' },
+  { name: 'buscar_archivo', kind: 'query', level: 'free', description: 'Busca archivos o carpetas por nombre dentro de las carpetas del Señor (Escritorio, Documentos, Descargas, Música, Imágenes, Videos y P:\\).' },
+  { name: 'crear_carpeta', kind: 'modify', level: 'confirm', description: 'Crea una carpeta nueva dentro de las carpetas permitidas.' },
+  { name: 'copiar', kind: 'modify', level: 'confirm', description: 'Copia un archivo o carpeta a otra carpeta permitida, sin sobrescribir.' },
+  { name: 'mover', kind: 'modify', level: 'confirm', description: 'Mueve un archivo o carpeta a otra carpeta permitida, sin sobrescribir.' },
+  { name: 'borrar', kind: 'modify', level: 'click', description: 'Manda un archivo o carpeta a la papelera de reciclaje (nunca borrado definitivo).' },
+  { name: 'cerrar_app', kind: 'modify', level: 'click', description: 'Cierra un programa conocido (como pulsar la X: si hay algo sin guardar, el programa pregunta).' },
 ]);
 
 const byName = new Map(CAPABILITIES.map((c) => [c.name, c]));
@@ -22,10 +33,18 @@ export function capabilityKind(toolName) {
   return byName.get(toolName.slice(MCP_PREFIX.length))?.kind ?? null;
 }
 
+/** Nivel de permiso de una acción, por nombre MCP (`mcp__ares__x`) o corto (`x`). */
+export function capabilityLevel(name) {
+  if (typeof name !== 'string') return null;
+  if (name.startsWith('mcp__') && !name.startsWith(MCP_PREFIX)) return null;
+  return byName.get(name.startsWith(MCP_PREFIX) ? name.slice(MCP_PREFIX.length) : name)?.level ?? null;
+}
+
 /* ---------- Rutas sensibles ---------- */
 
 // Windows ignora puntos y espacios al final de cada tramo ("C:\Windows." = "C:\Windows"):
 // se quitan antes de comparar para que no esquiven el bloqueo.
+export const normalizeWinPath = (p) => norm(p);
 const norm = (p) => {
   const [root, ...rest] = win32.resolve(p).split('\\');
   const segs = rest.map((s) => s.replace(/[. ]+$/, '')).filter(Boolean);
@@ -138,8 +157,6 @@ export function resolveScript(name, args = [], { dir, listing }) {
 /* ---------- Aprobación por voz ---------- */
 // "Confirmo" aprueba por voz, salvo borrar, sobrescribir o comandos del sistema (decisión 2026-11-06).
 
-const VOICE_OK_MCP = new Set([`${MCP_PREFIX}abrir_app`, `${MCP_PREFIX}abrir_ruta`]);
-
 export function voiceApprovable(toolName, input, { exists = () => true } = {}) {
   if (typeof toolName !== 'string' || !toolName) return false;
   if (/delete|remove|borrar|eliminar|rm\b/i.test(toolName)) return false;
@@ -151,7 +168,11 @@ export function voiceApprovable(toolName, input, { exists = () => true } = {}) {
       return true;
     case 'Write':
       return typeof i.file_path === 'string' && i.file_path.trim() !== '' && !exists(i.file_path);
-    default:
-      return VOICE_OK_MCP.has(toolName);
+    default: {
+      // Acciones propias: «Confirmo» vale salvo en las de solo clic (borrar, cerrar, scripts).
+      if (!toolName.startsWith(MCP_PREFIX)) return false;
+      const level = capabilityLevel(toolName);
+      return level === 'free' || level === 'confirm';
+    }
   }
 }

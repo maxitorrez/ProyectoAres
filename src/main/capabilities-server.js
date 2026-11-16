@@ -108,18 +108,31 @@ export function createAresMcpServer({ handlers, sdk, z }) {
       nombre: z.string().describe('Nombre del archivo, tal como lo da listar_scripts'),
       argumentos: z.array(z.string()).max(5).optional().describe('Argumentos simples (sin & | < > % " ^ ! ; $ `)'),
     } : {},
+    // Acciones nuevas (2026-11-15): validan y confinan en action-runner.
+    abrir_web: z ? { url: z.string().describe('Dirección http/https o dominio (ej. youtube.com)') } : {},
+    buscar_web: z ? { consulta: z.string().describe('Qué buscar en Google') } : {},
+    musica: z ? { consulta: z.string().describe('Canción, artista o género') } : {},
+    buscar_archivo: z ? {
+      nombre: z.string().describe('Parte del nombre del archivo o carpeta, sin rutas'),
+      carpeta: z.string().optional().describe('Dónde buscar: escritorio, documentos, descargas… o una ruta absoluta'),
+    } : {},
+    crear_carpeta: z ? { ruta: z.string().describe('Ruta absoluta de la carpeta nueva') } : {},
+    copiar: z ? { origen: z.string().describe('Ruta absoluta del archivo o carpeta'), destino: z.string().describe('Carpeta destino (absoluta)') } : {},
+    mover: z ? { origen: z.string().describe('Ruta absoluta del archivo o carpeta'), destino: z.string().describe('Carpeta destino (absoluta)') } : {},
+    borrar: z ? { ruta: z.string().describe('Ruta absoluta; va a la papelera') } : {},
+    cerrar_app: z ? { nombre: z.string().describe('Programa a cerrar (chrome, word, spotify…)') } : {},
   };
-  const tools = CAPABILITIES.map((c) => sdk.tool(c.name, c.description, shapes[c.name], (args) => handlers[c.name](args), {
+  const tools = CAPABILITIES.map((c) => sdk.tool(c.name, c.description, shapes[c.name] ?? {}, (args) => handlers[c.name](args), {
     annotations: {
       readOnlyHint: c.kind === 'query',
-      destructiveHint: c.name === 'ejecutar_script',
+      destructiveHint: c.level === 'click',
       openWorldHint: false,
     },
   }));
   return sdk.createSdkMcpServer({
     name: 'ares',
     version: '1.0.0',
-    instructions: 'Capacidades locales de Ares en el equipo del Señor: abrir apps del catálogo, carpetas y documentos, y ejecutar scripts de su carpeta. Las consultas son libres; abrir y ejecutar piden aprobación.',
+    instructions: 'Capacidades locales de Ares en el equipo del Señor: abrir apps, carpetas, documentos y sitios; buscar en Google y poner música; buscar, crear, copiar, mover y mandar a la papelera archivos dentro de sus carpetas; cerrar programas; ejecutar scripts. Abrir y buscar son libres; crear, copiar y mover piden «Confirmo»; borrar, cerrar y scripts piden clic.',
     tools,
   });
 }
