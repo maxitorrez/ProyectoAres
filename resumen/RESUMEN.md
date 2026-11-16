@@ -1,12 +1,16 @@
 # Resumen — ProyectoAres (mascota de escritorio "Ares")
 
-Actualizado: 2026-11-16 09:20 · Versión: v0.1.0 · Estado: validado para uso personal; evolución etapas 1 a 4 hechas y validadas (1 y 2 en `8b0ddb4`; 3 y 4 sin commit)
+Actualizado: 2026-11-16 11:10 · Versión: v0.1.0 · Estado: validado para uso personal; etapas 1 a 4 en `528e354`; apps nuevas + «Ares» al ser nombrado **sin commit**
 
 > Leer esto primero. Abrir otros archivos solo si el próximo paso lo requiere. Detalle de uso y validación: `README.md`.
 
 ## 1. Retomar aquí
 
-- **Último cambio (2026-11-16):** etapas 3 y 4 de la evolución.
+- **Último cambio (2026-11-16, mañana):** dos pedidos del Señor. Están **sin commit**.
+  - **Apps instaladas al catálogo:** se agregaron WhatsApp, Teams, Zoom, Outlook, Terminal, Store/tienda, Reloj/alarmas, Cámara, Recortes, Chrome y Edge. Se abren con el tipo nuevo `appx`, que lanza `explorer.exe shell:AppsFolder\<AppID>` con `detached`. El AppID se valida con `isAppxId`. Spotify no está instalado en este equipo, así que no se agregó.
+  - **Ares responde al ser nombrado:** sigue valiendo al comienzo, y ahora también con un saludo delante («che/hola Ares»), al final («…, Ares») o en medio de una frase de hasta 8 palabras (`MENTION_MAX_WORDS`, en `core/voice-commands.js`). Si va en medio, la frase pasa entera. «Ares» solo ya respondía «Diga, Señor.».
+  - Resultado: 637/637. Router con Ollama: 118/119 y luego 119/119. Lanzamiento real por AppID: Reloj 3/3 y Zoom OK.
+- **Cambio anterior (2026-11-16, temprano):** etapas 3 y 4 de la evolución.
   - **Etapa 3, memoria compartida** (`core/shared-context.js`): Claude recibe un bloque `<local>` con lo hecho y charlado en local desde su última respuesta (10 entradas, 300 caracteres, como datos). La charla local recibe los turnos de Claude con `localChat.remember`. Los pronombres «abrila», «movelo a…» y «borralo» usan el último objeto, que dura 5 minutos.
   - **Etapa 4, varios pasos** (`core/task-plan.js` + `runPlan` en el puente): división conservadora; si todas las partes son acciones, gana el plan. «Ahí» toma la carpeta del paso anterior. Una sola aprobación, con «Confirmo» válido; borrar y cerrar piden su clic. Si un paso falla, se detiene. Si un paso necesita a Claude, Claude coordina el pedido entero.
   - Resultado: 621/621 pruebas; 113/113 frases con Ollama; frases nuevas 20/20 y compuestas 10/10 (tras arreglar TP-09b). Humo `ARES_SMOKE_PLAN` OK en disco real; el humo combinado no tuvo regresiones.
@@ -16,14 +20,15 @@ Actualizado: 2026-11-16 09:20 · Versión: v0.1.0 · Estado: validado para uso p
   - **Etapa 2, Task Router:** `core/task-router.js` aplica reglas, luego manda programación a Claude, luego deriva la charla y por último consulta a Ollama con JSON fijo (`main/intent-local.js`). Tiene guardas de verbo y de negación. Las aclaraciones valen 2 minutos en `agent-bridge`.
   - Resultado: 580/580 pruebas. Conjunto de 102 frases: **100 %** con Ollama real, unos 0,9 s cuando consulta al modelo. **20/20 en frases nuevas**, tras corregir «no cierres…» y «dale play». El humo real `ARES_SMOKE_ACTIONS` dio OK y el humo anterior no tuvo regresiones.
   - yt-dlp 2026.10.26 instalado con winget.
-- **En curso:** nada. Etapas 3 y 4 **sin commit**; las 1 y 2 están en `8b0ddb4` y subidas.
-- **Próximo paso:** que el Señor reinicie Ares y pruebe:
-  - «creá una carpeta Prueba en el escritorio y mové ahí <archivo> de descargas»
-  - «abrila»
-  - una pregunta a Claude sobre lo que acaba de hacer
-  - lo de etapas anteriores: calculadora, música, «cerrá el chrome»
+- **En curso:** commit de las apps y del nombrado, cuando el Señor lo apruebe. Las cuatro etapas ya están en commit y subidas (`8b0ddb4`, `528e354`).
+- **Próximo paso:** que el Señor reinicie Ares y pruebe por voz:
+  - «abrí whatsapp, Ares»
+  - «che Ares, abrí el reloj»
+  - «¿qué opina Ares del clima?»
+  - una frase larga que nombre a Ares: no debe despertarlo
+  - lo pendiente de antes: plan de 2 pasos + «abrila», Ctrl+0 y un error de PowerShell
 
-  Después, commit. Las cuatro etapas del documento quedan cubiertas.
+  Si hay muchas activaciones falsas, bajar `MENTION_MAX_WORDS`. Todo lo que salga de la prueba se corrige con TDD.
 - **Cómo verificar:**
   - `npm test` → 621.
   - `ARES_ROUTER_EVAL=1 npx vitest run tests/router-golden.test.js --silent=false` → «Aciertos: 113/113».
@@ -90,6 +95,8 @@ Flujo principal: clic en Ares → chat → IPC `ares:send` → `agent-bridge` �
 - 2026-11-15 — Llamar a Ares: **Ctrl+0** (abre/cierra el chat) o «Oye Ares» (sin cambios). Aceptado que Ctrl+0 deje de resetear el zoom en otros programas.
 - 2026-11-15 — Inicio con Windows: interruptor en 🎭, encendido. Maneja `Startup\Ares.lnk` (ya existía), no el registro: dos entradas lo duplicarían y «Apagado» no lo frenaría.
 - 2026-11-15 — Errores de terminal: fuentes PowerShell + `ares-vigilar`; error = código ≠ 0 (excepto Ctrl+C y búsquedas con 1); avisa y ofrece revisar (tokens solo si el Señor acepta). Buzón en archivo, no puerto de red. El pedido a Claude se arma en main desde el registro guardado; la salida va como datos con `<>` y backticks neutralizados (EW-14). El envoltorio no se llama `ares`: ese es el lanzador de Claude Code.
+- 2026-11-16 — «Ares» despierta también al ser nombrado: al final, tras un saludo o en medio de frases de ≤ 8 palabras. En las largas, solo al comienzo. Por qué: pedido del Señor; el límite evita reaccionar a la TV. Descartado: despertar con el nombre en cualquier frase (demasiadas activaciones falsas).
+- 2026-11-16 — El catálogo de apps solo suma las instaladas en el equipo (Get-StartApps), con su AppID. Spotify se suma cuando esté instalado.
 - 2026-11-10 — Cerebro híbrido, no Ollama para todo. Por qué: el preset `claude_code` es enorme y en este equipo Ollama corre en CPU (RX 560): con ese contexto tardaría minutos y los modelos chicos manejan mal las herramientas. Modelo `gemma4:e2b` (el más rápido y mejor español de los medidos). En modo Local forzado nunca se gasta Claude, ni por error ni por derivación.
 
 ## 6. Correcciones del usuario (cómo trabajar en este proyecto)
@@ -124,6 +131,10 @@ Flujo principal: clic en Ares → chat → IPC `ares:send` → `agent-bridge` �
 - `ares-terminal.ps1` solo ASCII: PowerShell 5.1 lee los .ps1 sin BOM como ANSI.
 - `motion` en el renderer: `<script src="../../node_modules/motion/dist/motion.js">` (UMD, `window.Motion`) antes del módulo; la CSP `script-src 'self'` lo permite y Motion escribe estilos por CSSOM (la CSP no lo bloquea). Si algún día se empaqueta la app, incluir ese archivo.
 
+- `spawn('explorer.exe', ['shell:AppsFolder\\<AppID>'])` **sin** `detached` no abre la app (0/2 veces); con `detached: true` la abrió 3/3. Al medir, esperar ~8 s: la primera apertura en frío tarda.
+- Con el nombre aceptado en cualquier posición, «O de ares abrir…» (Whisper) se leía como mención en medio → `stripWake` prefiere la grafía mal escrita al comienzo (`fuzzyWakeEnd`) antes que una mención en medio.
+- `LEAD` no debe quitar `¿`/`¡`: «Oye Ares, ¿qué hora es?» perdía el `¿` (VO-02).
+
 ## 8. Pendientes
 
 - [ ] Prueba real del cerebro local por el Señor (¿la ruta acierta?)
@@ -131,8 +142,11 @@ Flujo principal: clic en Ares → chat → IPC `ares:send` → `agent-bridge` �
 - [x] Evolución etapa 1 (catálogo de acciones) y etapa 2 (Task Router) — 2026-11-15
 - [x] Evolución etapa 3: memoria compartida entre Ollama y Claude (2026-11-16)
 - [x] Evolución etapa 4: pedidos de varios pasos (2026-11-16)
-- [ ] Commit de las etapas 3 y 4
-- [ ] Opcional: sumar Spotify y otras apps comunes al catálogo `DEFAULT_APPS` (hoy «abrí spotify» va a Claude)
+- [x] Commit de las etapas 3 y 4 (`528e354`, subido)
+- [x] Apps instaladas al catálogo `DEFAULT_APPS` (2026-11-16); Spotify, cuando se instale
+- [x] «Ares» responde al ser nombrado (2026-11-16)
+- [ ] Prueba con micrófono del Señor del nombrado (activaciones falsas con la TV)
+- [ ] Commit de apps + nombrado
 - [x] Recuperar la ventana si muere o se cuelga el renderer (2026-11-15; incidente 2026-11-12)
 - [x] Ctrl+0, inicio con Windows y errores de terminal — README §9 (2026-11-15)
 - [x] Aprobación del panel 📊 y prueba de cámara (el Señor las dio por probadas 2026-11-15)
@@ -148,4 +162,5 @@ Flujo principal: clic en Ares → chat → IPC `ares:send` → `agent-bridge` �
 - 2026-11-10 — Librería `motion` 14.12.0 instalada y en uso: transiciones de panel, burbuja y mensajes (TR-01 a TR-10); 351/351 y humo real OK.
 - 2026-11-15 — Recuperación de ventana, Ctrl+0, inicio con Windows (🎭) y errores de terminal (PowerShell + `ares-vigilar`); 417/417 y humo real combinado OK; commit `a9f5540`.
 - 2026-11-15 — Evolución etapas 1 y 2: catálogo de 15 acciones + Task Router (reglas → Claude → charla → Ollama JSON); 580/580, 102/102 y 20/20 frases nuevas con Ollama real, humo de acciones en disco real OK; commit `8b0ddb4`.
-- 2026-11-16 — Etapas 3 y 4: memoria compartida, pronombres y planes de varios pasos; hook `bloquear-escritura-shell` instalado; 621/621, 113/113 y 10/10 compuestas nuevas; humo de plan en disco real OK; sin commit.
+- 2026-11-16 — Etapas 3 y 4: memoria compartida, pronombres y planes de varios pasos; hook `bloquear-escritura-shell` instalado; 621/621, 113/113 y 10/10 compuestas nuevas; humo de plan en disco real OK; commit `528e354` subido.
+- 2026-11-16 — 11 apps instaladas al catálogo (tipo `appx`) y «Ares» responde al ser nombrado (≤ 8 palabras); 637/637, router 119/119, apertura real por AppID OK; sin commit.

@@ -134,6 +134,8 @@ Ares es una mascota de escritorio animada, con la estética del dios griego de l
 | Memoria compartida: lo local llega a Claude como datos; Claude queda en la charla local; último objeto | Evolución etapa 3 (2026-11-15) | `core/shared-context.js`, `main/agent-bridge.js`, `main/local-chat.js` (`remember`) | `tests/shared-context.test.js` (SC-01 a SC-08, incluye ataque `</local>`), LC-10, ABR-15, ABR-16 |
 | Pronombres («abrila», «movelo a…», «borralo») | Evolución etapa 3 | `core/task-router.js` | TP-01 a TP-03 |
 | Pedidos de varios pasos: división conservadora, «ahí», una aprobación, se detiene al fallar; mixtos → Claude | Evolución etapa 4 (2026-11-15) | `core/task-plan.js`, `core/task-router.js`, `main/agent-bridge.js` (`runPlan`) | `tests/task-plan.test.js` (TP-04 a TP-15), ABR-12 a ABR-14 + humo `ARES_SMOKE_PLAN=1` (disco real) |
+| Apps instaladas en el catálogo (WhatsApp, Teams, Zoom, Outlook, Terminal, Store, Reloj, Cámara, Recortes, Chrome, Edge) por AppID | Pedido 2026-11-16 | `core/capabilities.js` (`appx`, `isAppxId`), `main/capabilities-server.js` | CP-18, CS-15, CS-16 (ataque de AppID), 6 frases nuevas en `router-golden.json` + lanzamiento real (Reloj 3/3, Zoom con espacios) |
+| Responder al ser nombrado: «…, Ares», «che Ares, …», o «Ares» en medio de una frase de ≤ 8 palabras | Pedido 2026-11-16 (cambio de requisito sobre VO-03, VO-12, VO-15, LI-04) | `core/voice-commands.js` (`locate`, `MENTION_MAX_WORDS`), `main/listener.js` | VO-17 a VO-20, VO-13, LI-15, LI-16 (ataque: frase larga de TV), LI-17 |
 
 ## 8. Cómo usar
 
@@ -145,7 +147,8 @@ Ares es una mascota de escritorio animada, con la estética del dios griego de l
 - **Consumo del plan:** 📊 en el encabezado → cuánto queda de la sesión y la semana, en qué se gasta y cómo optimizar (↻ actualiza; se cierra con 📊 y vuelve el chat). El ícono se pone naranja (≥ 70 %) o rojo (≥ 90 %) según la sesión de 5 h.
 - **Cerebro:** 🎭 → Cerebro. En Automático, los saludos y la charla corta los responde el modelo local (el chat muestra «🏠 Respondido en local: 0 tokens del plan»); lo demás, Claude. Si Ollama no está abierto, responde Claude con un aviso.
 - **Nueva conversación:** ✚ · **Ocultar chat:** ✕ · **Cerrar Ares:** ⏻ · **Detener respuesta:** ■
-- **Llamar a Ares:** **Ctrl+0** desde cualquier ventana (abre o cierra el chat), o «Oye Ares».
+- **Llamar a Ares:** **Ctrl+0** desde cualquier ventana (abre o cierra el chat), o por voz: «Ares, …», «Oye Ares», «che Ares, …», «abrí la calculadora, Ares» o nombrándolo en una frase corta («¿qué opina Ares del clima?»). En frases de más de 8 palabras solo responde si «Ares» va al comienzo, para no reaccionar a la TV ni a charlas ajenas. «Ares» solo → «Diga, Señor.» y escucha el pedido.
+- **Abrir apps:** «abrí whatsapp / teams / zoom / outlook / la terminal / la tienda / el reloj / la cámara / recortes / chrome / edge», además de las de antes. Spotify no está instalado: cuando lo esté, se suma al catálogo.
 - **Inicio con Windows:** 🎭 → Inicio con Windows (Encendido/Apagado). Crea o borra `Startup\Ares.lnk`.
 - **Errores de terminal:** en PowerShell, cuando un comando falla, Ares muestra «🧯 Falló … ¿Lo reviso, Señor?» con *Revisar* (lo analiza Claude) o *Ignorar*. Para que además vea la salida: `ares-vigilar npm test`. El gancho se carga desde `Documentos\WindowsPowerShell\profile.ps1` (una línea; borrarla lo desactiva). Buzón: `%APPDATA%\ares-desktop\error-inbox.jsonl`.
 - **Pedidos cotidianos en local (2026-11-15):** «abrime la calculadora», «abrí youtube», «poneme música de Queen», «buscá en google …», «buscá el archivo …», «creá una carpeta Facturas en el escritorio», «copiá/mové informe.pdf de descargas a documentos», «borrá viejo.zip de descargas», «cerrá el chrome». Los resuelve Ares sin Claude (0 tokens): reglas al instante o el modelo local (~1 s). Abrir, buscar y música no preguntan; crear, copiar y mover piden «Confirmo»; borrar (siempre a la papelera) y cerrar programas piden clic. Solo dentro de Escritorio, Documentos, Descargas, Música, Imágenes, Videos y P:\. Cada acción se verifica («✅ … » o «⚠️ No pude confirmarlo») y queda en `capacidades.jsonl`. Si falta un dato, Ares pregunta («¿Dónde creo la carpeta?») y la respuesta siguiente lo completa. Programación, análisis y lo dudoso van a Claude.
@@ -305,6 +308,19 @@ Por elección del Señor, la voz por defecto pasa a ser **Asistente**: `es_ES-da
 | Piper real desde la app (`ARES_SMOKE_VOICE=1`) | ✅ Asistente 160 KB en 467 ms · Sobria 154 KB en 840 ms · Original 185 KB en 576 ms; `jarvis` (inexistente) se descarta y queda el timbre anterior; 3 botones de timbre; Esc corta; silenciado no suena; 0 errores de consola |
 
 **Limitación:** los modelos viven en `%APPDATA%/ares-desktop/models/voices` (fuera de OneDrive); si se borra uno, Ares usa la voz Original sin avisar.
+
+### Actualización 2026-11-16 — Apps instaladas y «Ares» al ser nombrado
+
+**Estado: validado en pruebas y lanzamiento real de apps; falta la prueba con micrófono del Señor.**
+
+| Prueba | Resultado |
+|---|---|
+| RED verificado | 17 fallos por la razón correcta (catálogo sin las apps, `appx` sin lanzador, nombre fuera del comienzo ignorado) |
+| Todo el proyecto | ✅ 637/637 (`npm test`) |
+| Router con Ollama real (`ARES_ROUTER_EVAL=1`) | 118/119 y luego 119/119: la que varió es una frase que depende del modelo; las 6 nuevas se resuelven por reglas |
+| Lanzamiento real por AppID (`spawn('explorer.exe', ['shell:AppsFolder\\<id>'], { detached: true })`) | ✅ Reloj 3/3 y Zoom (AppID con espacios). Sin `detached` no abre (0/2) |
+
+**Cambio de requisito:** antes «Ares» en medio de la frase no despertaba (VO-03), a propósito. Ahora despierta en frases de ≤ 8 palabras; en las largas sigue sin despertar (LI-16) y Whisper confirma siempre lo que propone Vosk. «Seguí, Ares» pasa a ser una orden válida, confirmada por Whisper (LI-17). **Riesgo residual:** más activaciones falsas con diálogos cortos ajenos («¿viste a Ares?»); si molesta, se baja `MENTION_MAX_WORDS` o se vuelve a «solo al comienzo».
 
 ### Actualización 2026-11-10 — Cerebro local con Ollama
 

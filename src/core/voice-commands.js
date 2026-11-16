@@ -10,7 +10,7 @@ function words(text) {
   const out = [];
   const re = /[\p{L}\p{N}]+/gu;
   let m;
-  while ((m = re.exec(text))) out.push({ w: fold(m[0]), end: m.index + m[0].length });
+  while ((m = re.exec(text))) out.push({ w: fold(m[0]), start: m.index, end: m.index + m[0].length });
   return out;
 }
 
@@ -29,22 +29,58 @@ const commandOf = (ws) => {
 
 const EMPTY = Object.freeze({ wake: false, command: null, prompt: '' });
 
-export function parseUtterance(text, { wakeWords = DEFAULT_LISTEN.wakeWords } = {}) {
+// Nombrado fuera del comienzo (2026-11-16): solo en frases cortas, para no reaccionar a la TV
+// ni a charlas ajenas. Un saludo delante («che Ares», «hola Ares») cuenta como el comienzo.
+export const MENTION_MAX_WORDS = 8;
+const GREETINGS = new Set(['che', 'hola', 'hey', 'ey', 'eh', 'oye', 'oi', 'bueno', 'dale', 'mira', 'mirá', 'escucha', 'escuchá'].map(fold));
+const LEAD = /^[\s,.;:!?…-]+/u;
+
+function findWake(ws, wakes) {
+  for (let i = 0; i < ws.length; i++) {
+    const wake = wakes.find((w) => i + w.length <= ws.length && w.every((x, k) => ws[i + k].w === x));
+    if (wake) return { at: i, len: wake.length };
+  }
+  return null;
+}
+
+export function parseUtterance(text, opts) {
+  const { where, ...r } = locate(text, opts); // eslint-disable-line no-unused-vars
+  return r;
+}
+
+// Como parseUtterance, más dónde se oyó el nombre: 'start' | 'end' | 'middle' | null.
+function locate(text, { wakeWords = DEFAULT_LISTEN.wakeWords } = {}) {
   if (typeof text !== 'string' || !text.trim()) return { ...EMPTY };
   const ws = words(text);
   if (!ws.length) return { ...EMPTY };
 
   // La más larga primero: "oye ares" antes que "ares".
   const wakes = [...wakeWords].map((w) => words(w).map((x) => x.w)).filter((w) => w.length).sort((a, b) => b.length - a.length);
-  const wake = wakes.find((w) => w.length <= ws.length && w.every((x, i) => ws[i].w === x));
-  if (!wake) {
-    const command = commandOf(ws);
-    return { wake: false, command, prompt: '' };
+  const found = findWake(ws, wakes);
+  const atStart = found && ws.slice(0, found.at).every((x) => GREETINGS.has(x.w));
+  if (!found || (!atStart && ws.length > MENTION_MAX_WORDS)) return { wake: false, command: commandOf(ws), prompt: '' };
+
+  const last = found.at + found.len - 1;
+  let rest;
+  let prompt;
+  let where;
+  if (atStart) {
+    where = 'start';
+    rest = ws.slice(last + 1);
+    prompt = text.slice(ws[last].end).replace(LEAD, '').trim();
+  } else if (last === ws.length - 1) {
+    // «…, Ares»: el pedido es lo de antes; se conserva el signo de pregunta.
+    where = 'end';
+    rest = ws.slice(0, found.at);
+    const before = text.slice(0, ws[found.at].start).replace(/[\s,;:…-]+$/u, '').trim();
+    prompt = before && /\?/.test(text.slice(ws[last].end)) && !before.endsWith('?') ? `${before}?` : before;
+  } else {
+    where = 'middle';
+    rest = ws.filter((_, i) => i < found.at || i > last);
+    prompt = text.trim();
   }
-  const rest = ws.slice(wake.length);
-  const prompt = text.slice(ws[wake.length - 1].end).replace(/^[\s,.;:!?…-]+/u, '').trim();
   const command = commandOf(rest);
-  return { wake: true, command, prompt: command ? '' : prompt };
+  return { wake: true, command, prompt: command ? '' : prompt, where };
 }
 
 /* ---------- Vosk (detecta) + Whisper (transcribe) ---------- */
@@ -78,7 +114,7 @@ function fuzzyWakeEnd(text) {
   return -1;
 }
 
-/** ¿Whisper oyó la activación al comienzo (exacta o con las grafías típicas)? */
+/** ¿Whisper oyó la activación (al comienzo, exacta o mal escrita; o el nombre en una frase corta)? */
 export function hasWake(text, opts = {}) {
   if (typeof text !== 'string' || !text.trim()) return false;
   return parseUtterance(text, opts).wake || fuzzyWakeEnd(text) >= 0;
@@ -87,10 +123,11 @@ export function hasWake(text, opts = {}) {
 /** Quita la palabra de activación del texto de Whisper. */
 export function stripWake(text, opts = {}) {
   if (typeof text !== 'string') return '';
-  const exact = parseUtterance(text, opts);
-  if (exact.wake) return exact.prompt || (exact.command ? text.trim() : '');
+  const exact = locate(text, opts);
   const end = fuzzyWakeEnd(text);
-  return end >= 0 ? text.slice(end).replace(/^[\s,.;:!?…-]+/u, '').trim() : text.trim();
+  // «O de ares abrir…»: la grafía mal escrita al comienzo gana a un «ares» suelto en medio.
+  if (exact.wake && !(exact.where === 'middle' && end >= 0)) return exact.prompt || (exact.command ? text.trim() : '');
+  return end >= 0 ? text.slice(end).replace(LEAD, '').trim() : text.trim();
 }
 
 /** Orden que Whisper oyó sola (con o sin activación delante), o null. */

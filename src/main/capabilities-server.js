@@ -2,7 +2,7 @@
 // Cada acción valida con src/core/capabilities.js, se ejecuta sin shell y
 // queda registrada. La aprobación la decide canUseTool (permission-policy).
 
-import { CAPABILITIES, resolveApp, blockedReason, resolveScript } from '../core/capabilities.js';
+import { CAPABILITIES, resolveApp, blockedReason, resolveScript, isAppxId } from '../core/capabilities.js';
 
 const MAX_OUTPUT = 4000;
 const ok = (text) => ({ content: [{ type: 'text', text }] });
@@ -46,6 +46,10 @@ export function createCapabilityHandlers({
       const app = resolveApp(nombre, getApps());
       if (!app) return blocked(`"${String(nombre ?? '').slice(0, 60)}" no está en la lista de aplicaciones permitidas. Use listar_apps.`);
       if (app.type === 'uri') await openExternal(app.target);
+      else if (app.type === 'appx') {
+        if (!isAppxId(app.target)) return blocked(`"${app.label ?? nombre}" tiene un identificador de app inválido.`);
+        spawnFn('explorer.exe', [`shell:AppsFolder\\${app.target}`], { detached: true, shell: false, stdio: 'ignore', windowsHide: false }).unref?.();
+      }
       else spawnFn(app.target, [], { detached: true, shell: false, stdio: 'ignore', windowsHide: false }).unref?.();
       return ok(`Abrí ${app.label ?? nombre}.`);
     },

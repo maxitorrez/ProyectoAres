@@ -79,6 +79,26 @@ describe('capabilities-server: modificaciones', () => {
     expect(logs.at(-1).outcome).toBe('blocked');
   });
 
+  it('CS-15 abrir_app de tipo appx abre el AppID con el shell de Windows, sin shell de comandos', async () => {
+    const { h, deps } = setup();
+    const r = await h.abrir_app({ nombre: 'WhatsApp' });
+    expect(r.isError).toBeFalsy();
+    const [cmd, args, opts] = deps.spawnFn.mock.calls[0];
+    expect(cmd).toBe('explorer.exe');
+    expect(args).toEqual(['shell:AppsFolder\\5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App']);
+    expect(opts).toMatchObject({ detached: true, shell: false });
+    expect(text(r)).toMatch(/WhatsApp/);
+  });
+
+  it('CS-16 ATAQUE: un AppID con caracteres raros no se lanza', async () => {
+    for (const target of ['x" & calc', '..\\..\\cmd.exe', 'a|b', 'C:\\Windows\\cmd.exe', '']) {
+      const { h, deps } = setup({ apps: { rara: { type: 'appx', target, label: 'Rara' } } });
+      const r = await h.abrir_app({ nombre: 'rara' });
+      expect(r.isError, target).toBe(true);
+      expect(deps.spawnFn, target).not.toHaveBeenCalled();
+    }
+  });
+
   it('CS-05 abrir_ruta abre una carpeta permitida', async () => {
     const { h, deps } = setup();
     const r = await h.abrir_ruta({ ruta: 'D:\\fotos' });

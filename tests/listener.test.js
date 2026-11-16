@@ -57,6 +57,19 @@ describe('listener (Vosk detecta, Whisper transcribe)', () => {
       .toEqual({ type: 'prompt', text: 'abrir a calculadora.' });
   });
 
+  it('LI-15 nombrado al final o en una frase corta: Whisper lo confirma y llega el pedido', async () => {
+    expect(await setup({ vosk: '[unk] ares', whisper: 'Abrí la calculadora, Ares.' }).listener.hear(audio(2)))
+      .toEqual({ type: 'prompt', text: 'Abrí la calculadora' });
+    expect(await setup({ vosk: '[unk] ares [unk]', whisper: '¿Qué opina Ares del clima?' }).listener.hear(audio(2)))
+      .toEqual({ type: 'prompt', text: '¿Qué opina Ares del clima?' });
+    expect(await setup({ vosk: '[unk] ares', whisper: 'Hola, Ares.' }).listener.hear(audio(1.5))).toEqual({ type: 'wake' });
+  });
+
+  it('LI-16 ATAQUE: Ares nombrado en una frase larga (TV, charla ajena) no despierta', async () => {
+    const whisper = 'y entonces el dios Ares bajó del Olimpo con su lanza y su escudo dorado';
+    expect(await setup({ vosk: '[unk] ares [unk]', whisper }).listener.hear(audio(6))).toEqual({ type: 'none' });
+  });
+
   it('LI-02 activación + pedido: Whisper transcribe y se quita la activación', async () => {
     const { listener, stt } = setup({ vosk: 'oye ares', whisper: 'O de ares, abrí la calculadora.' });
     expect(await listener.hear(audio())).toEqual({ type: 'prompt', text: 'abrí la calculadora.' });
@@ -69,9 +82,17 @@ describe('listener (Vosk detecta, Whisper transcribe)', () => {
   });
 
   it('LI-04 sin activación ni orden: no se transcribe nada (privacidad y CPU)', async () => {
-    const { listener, stt } = setup({ vosk: 'seguí ares', whisper: 'x' });
-    expect(await listener.hear(audio())).toEqual({ type: 'none' });
-    expect(stt.transcribe).not.toHaveBeenCalled();
+    // Antes con 'seguí ares'; desde 2026-11-16 eso es «seguí, Ares» (orden que Whisper confirma, LI-17).
+    for (const vosk of ['[unk] [unk]', '', 'pares [unk]']) {
+      const { listener, stt } = setup({ vosk, whisper: 'x' });
+      expect(await listener.hear(audio()), vosk).toEqual({ type: 'none' });
+      expect(stt.transcribe, vosk).not.toHaveBeenCalled();
+    }
+  });
+
+  it('LI-17 «seguí, Ares» es orden solo si Whisper la confirma', async () => {
+    expect(await setup({ vosk: 'seguí ares', whisper: 'Seguí, Ares.' }).listener.hear(audio())).toEqual({ type: 'command', command: 'resume' });
+    expect(await setup({ vosk: 'seguí ares', whisper: 'Ese día, Ares.' }).listener.hear(audio())).toEqual({ type: 'none' });
   });
 
   it('LI-05 en seguimiento (tras "Ares"), la frase entera es el pedido', async () => {

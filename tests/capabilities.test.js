@@ -104,6 +104,25 @@ describe('capabilities: aplicaciones', () => {
     expect(resolveApp('CONFIGURACIÓN', DEFAULT_APPS)).toMatchObject({ type: 'uri', target: 'ms-settings:' });
   });
 
+  // 2026-11-16: apps instaladas en el equipo del Señor (Get-StartApps). Las de la Store y las
+  // que no tienen enlace propio se abren por su AppID con el shell de Windows.
+  it('CP-18 el catálogo suma las apps instaladas con su AppID y sus nombres comunes', () => {
+    const cases = {
+      whatsapp: '5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App',
+      teams: 'MSTeams_8wekyb3d8bbwe!MSTeams', 'microsoft teams': 'MSTeams_8wekyb3d8bbwe!MSTeams',
+      zoom: 'zoom.us.Zoom Video Meetings',
+      outlook: 'Microsoft.OutlookForWindows_8wekyb3d8bbwe!Microsoft.OutlookforWindows',
+      terminal: 'Microsoft.WindowsTerminal_8wekyb3d8bbwe!App',
+      'microsoft store': 'Microsoft.WindowsStore_8wekyb3d8bbwe!App', tienda: 'Microsoft.WindowsStore_8wekyb3d8bbwe!App',
+      reloj: 'Microsoft.WindowsAlarms_8wekyb3d8bbwe!App', alarmas: 'Microsoft.WindowsAlarms_8wekyb3d8bbwe!App',
+      'Cámara': 'Microsoft.WindowsCamera_8wekyb3d8bbwe!App',
+      recortes: 'Microsoft.ScreenSketch_8wekyb3d8bbwe!App', 'herramienta recortes': 'Microsoft.ScreenSketch_8wekyb3d8bbwe!App',
+      chrome: 'Chrome', 'Google Chrome': 'Chrome', edge: 'MSEdge', 'microsoft edge': 'MSEdge',
+    };
+    for (const [name, id] of Object.entries(cases)) expect(resolveApp(name, DEFAULT_APPS), name).toMatchObject({ type: 'appx', target: id });
+    expect(resolveApp('spotify', DEFAULT_APPS)).toBeNull(); // no está instalado en este equipo
+  });
+
   it('CP-10 resolveApp no acepta nombres fuera del catálogo ni rutas', () => {
     expect(resolveApp('cmd', DEFAULT_APPS)).toBeNull();
     expect(resolveApp('C:\\Windows\\System32\\cmd.exe', DEFAULT_APPS)).toBeNull();

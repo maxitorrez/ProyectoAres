@@ -9,7 +9,10 @@ describe('voice-commands: Vosk + Whisper', () => {
     expect(routeKeywords('oye ares confirmo', opts)).toEqual({ type: 'command', command: 'confirm' });
     expect(routeKeywords('oye ares', opts)).toEqual({ type: 'wake' });
     expect(routeKeywords('ares oye ares', opts)).toEqual({ type: 'wake' });
-    expect(routeKeywords('seguí ares', opts)).toEqual({ type: 'none' }); // falso positivo real de Vosk
+    // Falso positivo real de Vosk; desde 2026-11-16 «seguí, Ares» es una orden válida y lo frena
+    // Whisper en el listener (LI-01/LI-09), no esta etapa.
+    expect(routeKeywords('seguí ares', opts)).toEqual({ type: 'command', command: 'resume' });
+    expect(routeKeywords('[unk] [unk] ares [unk]', opts)).toEqual({ type: 'wake' });
     expect(routeKeywords('', opts)).toEqual({ type: 'none' });
     expect(routeKeywords('[unk] pausa', opts)).toEqual({ type: 'none' });
   });
@@ -23,11 +26,16 @@ describe('voice-commands: Vosk + Whisper', () => {
     expect(stripWake('abrir la calculadora', opts)).toBe('abrir la calculadora');
     expect(stripWake('Pares de medias', opts)).toBe('Pares de medias');
     expect(stripWake('Oseares, abrí la calculadora.', opts)).toBe('abrí la calculadora.'); // micrófono real
+    expect(stripWake('Abrí la calculadora, Ares.', opts)).toBe('Abrí la calculadora');
+    expect(stripWake('Che Ares, ¿qué hora es?', opts)).toBe('¿qué hora es?');
   });
 
   it('VO-15 hasWake: activación (exacta o mal escrita por Whisper) solo al comienzo', () => {
     for (const t of ['Ares.', 'Oye Ares, abrí', 'Oseares, abrí la calculadora.', 'O de ares abrir', 'Hey Ares']) expect(hasWake(t, opts), t).toBe(true);
-    for (const t of ['Makoto, dejad las formalidades.', 'Pares de medias', 'Dijo Ares ayer', '', null]) expect(hasWake(t, opts), String(t)).toBe(false);
+    for (const t of ['Makoto, dejad las formalidades.', 'Pares de medias', '', null]) expect(hasWake(t, opts), String(t)).toBe(false);
+    // 2026-11-16: nombrado en una frase corta también vale; en una larga no.
+    expect(hasWake('Dijo Ares ayer', opts)).toBe(true);
+    expect(hasWake('y entonces el dios Ares bajó del Olimpo con su lanza y su escudo', opts)).toBe(false);
   });
 
   it('VO-16 commandIn: la orden debe ir sola (con o sin activación) para contar', () => {
@@ -57,9 +65,36 @@ describe('voice-commands: palabra de activación', () => {
     expect(parseUtterance('  oye ares... ¿qué hora es?', ww).prompt).toBe('¿qué hora es?');
   });
 
-  it('VO-03 la palabra en medio de la frase no despierta', () => {
-    expect(parseUtterance('le dije a Ares que espere', ww).wake).toBe(false);
+  // Cambio de requisito (2026-11-16, pedido del Señor): Ares responde cuando lo nombran, no solo
+  // al comienzo. Para no reaccionar a charlas ajenas o a la TV, en medio vale solo en frases cortas.
+  it('VO-03 la palabra en medio de una frase LARGA no despierta; dentro de otra palabra tampoco', () => {
+    expect(parseUtterance('ayer en el trabajo le dije a Ares que espere un rato más', ww).wake).toBe(false);
     expect(parseUtterance('Aresti vino ayer', ww).wake).toBe(false);
+    expect(parseUtterance('Pares de medias', ww).wake).toBe(false);
+  });
+
+  it('VO-17 nombrado al final: "abrí la calculadora, Ares" despierta y el pedido queda sin el nombre', () => {
+    expect(parseUtterance('abrí la calculadora, Ares', ww)).toEqual({ wake: true, command: null, prompt: 'abrí la calculadora' });
+    expect(parseUtterance('¿Qué hora es, Ares?', ww)).toMatchObject({ wake: true, prompt: '¿Qué hora es?' });
+    expect(parseUtterance('Pausa, Ares.', ww)).toEqual({ wake: true, command: 'pause', prompt: '' });
+  });
+
+  it('VO-18 llamado con un saludo delante ("che Ares", "hola Ares") cuenta como al comienzo', () => {
+    expect(parseUtterance('Che Ares, abrí paint', ww)).toEqual({ wake: true, command: null, prompt: 'abrí paint' });
+    expect(parseUtterance('Hola, Ares.', ww)).toEqual({ wake: true, command: null, prompt: '' });
+    expect(parseUtterance('bueno Ares confirmo', ww)).toEqual({ wake: true, command: 'confirm', prompt: '' });
+  });
+
+  it('VO-19 nombrado en medio de una frase corta: despierta y pasa la frase entera', () => {
+    expect(parseUtterance('le dije a Ares que espere', ww)).toEqual({ wake: true, command: null, prompt: 'le dije a Ares que espere' });
+    expect(parseUtterance('qué opina Ares del clima', ww).prompt).toBe('qué opina Ares del clima');
+  });
+
+  it('VO-20 límite: hasta 8 palabras en medio despierta; 9 no', () => {
+    expect(parseUtterance('uno dos tres Ares cinco seis siete ocho', ww).wake).toBe(true);
+    expect(parseUtterance('uno dos tres Ares cinco seis siete ocho nueve', ww).wake).toBe(false);
+    // Al comienzo, el largo no importa (como siempre).
+    expect(parseUtterance('Ares uno dos tres cuatro cinco seis siete ocho nueve', ww).wake).toBe(true);
   });
 
   it('VO-04 palabras configurables', () => {

@@ -103,7 +103,29 @@ export const DEFAULT_APPS = Object.freeze({
   obsidian: { type: 'uri', target: 'obsidian://open', label: 'Obsidian' },
   'visual studio code': { type: 'uri', target: 'vscode://', label: 'Visual Studio Code' },
   navegador: { type: 'uri', target: 'https://www.google.com', label: 'Navegador' },
+  // Instaladas en el equipo del Señor (Get-StartApps, 2026-11-16): se abren por AppID con
+  // `explorer.exe shell:AppsFolder\<AppID>`. Spotify no está instalado: se suma cuando lo esté.
+  ...appx(['whatsapp'], '5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App', 'WhatsApp'),
+  ...appx(['teams', 'microsoft teams'], 'MSTeams_8wekyb3d8bbwe!MSTeams', 'Microsoft Teams'),
+  ...appx(['zoom'], 'zoom.us.Zoom Video Meetings', 'Zoom'),
+  ...appx(['outlook'], 'Microsoft.OutlookForWindows_8wekyb3d8bbwe!Microsoft.OutlookforWindows', 'Outlook'),
+  ...appx(['terminal'], 'Microsoft.WindowsTerminal_8wekyb3d8bbwe!App', 'Terminal'),
+  ...appx(['microsoft store', 'tienda'], 'Microsoft.WindowsStore_8wekyb3d8bbwe!App', 'Microsoft Store'),
+  ...appx(['reloj', 'alarmas'], 'Microsoft.WindowsAlarms_8wekyb3d8bbwe!App', 'Reloj'),
+  ...appx(['camara'], 'Microsoft.WindowsCamera_8wekyb3d8bbwe!App', 'Cámara'),
+  ...appx(['recortes', 'herramienta recortes'], 'Microsoft.ScreenSketch_8wekyb3d8bbwe!App', 'Herramienta Recortes'),
+  ...appx(['chrome', 'google chrome'], 'Chrome', 'Google Chrome'),
+  ...appx(['edge', 'microsoft edge'], 'MSEdge', 'Microsoft Edge'),
 });
+
+function appx(names, target, label) {
+  return Object.fromEntries(names.map((n) => [n, { type: 'appx', target, label }]));
+}
+
+// AppID de Windows: letras, números, punto, guion, guion bajo, espacio, llaves y un «!» opcional.
+// Nada de comillas, barras, & ni |: el valor viaja como argumento de explorer.exe.
+const APPX_ID = /^[\w.{} -]+(![\w.]+)?$/;
+export const isAppxId = (id) => typeof id === 'string' && id.length <= 200 && APPX_ID.test(id) && !/\.\./.test(id);
 
 export function resolveApp(name, apps) {
   if (typeof name !== 'string' || !name.trim()) return null;
