@@ -8,6 +8,7 @@ import { win32 } from 'node:path';
 import { resolveApp } from './capabilities.js';
 import { validateAction, resolvePlace, isInsideRoots, missingQuestion } from './actions.js';
 import { routeFor } from './chat-route.js';
+import { buildPlan, splitSteps, hasMultiStepMarkers } from './task-plan.js';
 
 const fold = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 const stripQuotes = (s) => s.trim().replace(/^["'«“](.*)["'»”]$/s, '$1').trim();
@@ -46,12 +47,27 @@ const clean = (text) => text.trim()
   .replace(/[,\s]+por\s+favor$/i, '')
   .trim();
 
+// Pronombres al comienzo (etapa 3): «abrila», «movelo a documentos», «borrala», «abrí eso».
+const PRONOUN_RE = /^(abr[ií]|abr[ae]|copi[aá]|mov[eé]|pas[aá]|llev[aá]|borr[aá]|elimin[aá])(la|lo|las|los)(?:\s+(?:a|al|hacia|en)\s+(.+))?$/i;
+const PRONOUN_INTENT = { abr: 'abrir_ruta', cop: 'copiar', mov: 'mover', pas: 'mover', lle: 'mover', bor: 'borrar', eli: 'borrar' };
+
+function pronounRule(t, { places, last }) {
+  const m = t.match(PRONOUN_RE) ?? (/^abr[ií]\s+eso$/i.test(t) ? ['', 'abrí', 'eso', undefined] : null);
+  if (!m) return null;
+  const intent = PRONOUN_INTENT[fold(m[1]).slice(0, 3)];
+  if (!last) return { intent, params: {}, needsObject: true };
+  if (intent === 'abrir_ruta' || intent === 'borrar') return { intent, params: { ruta: last } };
+  return { intent, params: { origen: last, ...(m[3] ? { destino: placeOrRaw(m[3], places) } : {}) } };
+}
+
 /** Intención por reglas, o null si ninguna aplica con seguridad. */
-export function classifyByRules(text, { places = {}, apps = {} } = {}) {
+export function classifyByRules(text, { places = {}, apps = {}, last = null } = {}) {
   if (typeof text !== 'string') return null;
   const t = clean(text);
   if (!t || t.length > 200) return null;
   let m;
+  const p = pronounRule(t, { places, last });
+  if (p) return p;
 
   if ((m = t.match(RE.mkdir))) {
     const nombre = stripQuotes(m[1]);
@@ -159,7 +175,7 @@ const VERB_GUARD = {
 
 // Negaciones y preguntas no son órdenes (frase real «no cierres el spotify», 2026-11-15).
 const RISKY = new Set(['borrar', 'cerrar_app', 'mover', 'copiar', 'crear_carpeta']);
-const NOT_AN_ORDER = /(^|[\s,¿¡])(no|nunca|jamas|ni)\s|\?|^¿|(^|\s)(que pasa si|se puede|puedo|podria|deberia|conviene|hace falta)\s/;
+export const NOT_AN_ORDER = /(^|[\s,¿¡])(no|nunca|jamas|ni)\s|\?|^¿|(^|\s)(que pasa si|se puede|puedo|podria|deberia|conviene|hace falta)\s/;
 
 /* ---------- Decisión ---------- */
 
@@ -196,8 +212,17 @@ export async function routeRequest(text, { mode = 'auto', ctx = {}, classify } =
   const toClaude = mode === 'local' ? { kind: 'local-only' } : { kind: 'claude' };
   if (typeof text !== 'string' || !text.trim()) return toClaude;
 
+  // Etapa 4: si TODAS las partes son acciones completas, gana el plan («buscá … y abrí la calculadora»).
+  // Si no, la frase entera («recetas de pizza y empanadas» es una sola búsqueda). Si tampoco,
+  // lo que haya dicho el plan (inválido, aclarar o Claude coordina).
   const r = classifyByRules(text, ctx);
-  if (r) return decide(r.intent, r.params, ctx, { source: 'rules', compose: r.compose });
+  const whole = r ? (r.needsObject ? clarify('¿Qué cosa, Señor? No sé a qué se refiere.') : decide(r.intent, r.params, ctx, { source: 'rules', compose: r.compose })) : null;
+  const plan = hasMultiStepMarkers(text) ? buildPlan(splitSteps(text), ctx) : null;
+  if (plan?.kind === 'plan') return plan;
+  if (whole?.kind === 'action') return whole;
+  if (plan?.kind === 'claude') return toClaude;
+  if (plan) return plan;
+  if (whole) return whole;
   if (isDevRequest(text)) return toClaude;
   if (isSmallTalk(text) || (mode === 'local' && !classify)) return { kind: 'chat' };
 

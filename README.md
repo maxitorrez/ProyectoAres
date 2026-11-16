@@ -131,6 +131,9 @@ Ares es una mascota de escritorio animada, con la estética del dios griego de l
 | Mismas acciones para Claude (MCP) y permisos por nivel | Evolución etapa 1 | `main/capabilities-server.js`, `core/permission-policy.js` | CS-14, PP-06, PP-06b, AB-20 |
 | Task Router: reglas, Claude directo, charla, Ollama con JSON fijo, guardas de verbo y negación | Evolución etapa 2 (2026-11-15) | `core/task-router.js`, `main/intent-local.js` | `tests/task-router.test.js` (TR-*), `tests/intent-local.test.js` (IL-01 a IL-06), `tests/router-golden.test.js` (102 frases; con `ARES_ROUTER_EVAL=1`, Ollama real) |
 | Router en el puente: acción, aclaración (2 min), motivo, modo Local | Evolución etapa 2 | `main/agent-bridge.js` | `tests/agent-bridge-router.test.js` (ABR-01 a ABR-11) + humo `ARES_SMOKE_ACTIONS=1` (disco real) |
+| Memoria compartida: lo local llega a Claude como datos; Claude queda en la charla local; último objeto | Evolución etapa 3 (2026-11-15) | `core/shared-context.js`, `main/agent-bridge.js`, `main/local-chat.js` (`remember`) | `tests/shared-context.test.js` (SC-01 a SC-08, incluye ataque `</local>`), LC-10, ABR-15, ABR-16 |
+| Pronombres («abrila», «movelo a…», «borralo») | Evolución etapa 3 | `core/task-router.js` | TP-01 a TP-03 |
+| Pedidos de varios pasos: división conservadora, «ahí», una aprobación, se detiene al fallar; mixtos → Claude | Evolución etapa 4 (2026-11-15) | `core/task-plan.js`, `core/task-router.js`, `main/agent-bridge.js` (`runPlan`) | `tests/task-plan.test.js` (TP-04 a TP-15), ABR-12 a ABR-14 + humo `ARES_SMOKE_PLAN=1` (disco real) |
 
 ## 8. Cómo usar
 
@@ -146,11 +149,12 @@ Ares es una mascota de escritorio animada, con la estética del dios griego de l
 - **Inicio con Windows:** 🎭 → Inicio con Windows (Encendido/Apagado). Crea o borra `Startup\Ares.lnk`.
 - **Errores de terminal:** en PowerShell, cuando un comando falla, Ares muestra «🧯 Falló … ¿Lo reviso, Señor?» con *Revisar* (lo analiza Claude) o *Ignorar*. Para que además vea la salida: `ares-vigilar npm test`. El gancho se carga desde `Documentos\WindowsPowerShell\profile.ps1` (una línea; borrarla lo desactiva). Buzón: `%APPDATA%\ares-desktop\error-inbox.jsonl`.
 - **Pedidos cotidianos en local (2026-11-15):** «abrime la calculadora», «abrí youtube», «poneme música de Queen», «buscá en google …», «buscá el archivo …», «creá una carpeta Facturas en el escritorio», «copiá/mové informe.pdf de descargas a documentos», «borrá viejo.zip de descargas», «cerrá el chrome». Los resuelve Ares sin Claude (0 tokens): reglas al instante o el modelo local (~1 s). Abrir, buscar y música no preguntan; crear, copiar y mover piden «Confirmo»; borrar (siempre a la papelera) y cerrar programas piden clic. Solo dentro de Escritorio, Documentos, Descargas, Música, Imágenes, Videos y P:\. Cada acción se verifica («✅ … » o «⚠️ No pude confirmarlo») y queda en `capacidades.jsonl`. Si falta un dato, Ares pregunta («¿Dónde creo la carpeta?») y la respuesta siguiente lo completa. Programación, análisis y lo dudoso van a Claude.
+- **Varios pasos y memoria (2026-11-15):** «creá una carpeta Facturas en el escritorio y mové informe.pdf de descargas ahí» → Ares muestra «Voy a: 1)… 2)…» y pide **una sola** aprobación (vale «Confirmo»). Borrar y cerrar siguen pidiendo su clic. Si un paso falla, no hace los siguientes. Si algún paso necesita a Claude («investigá … y creá una carpeta …»), Claude coordina todo con las mismas acciones. Después se puede decir «abrila», «movelo a documentos» o «borralo»: se refieren a lo último que se hizo, durante 5 minutos. Cuando un pedido va a Claude, este recibe lo hecho y charlado en local desde su última respuesta (10 entradas como mucho, recortadas); ✚ lo borra.
 - **Si la ventana se cae o se cuelga:** Ares la recarga solo y avisa «Me recuperé, Señor…» (el chat visible se pierde; la conversación sigue). Más de 3 veces en un minuto: ofrece reiniciar. Registro: `%APPDATA%\ares-desktop\ares-recovery.log`.
 
 ```bash
 npm install
-npm test      # pruebas unitarias e integración (580)
+npm test      # pruebas unitarias e integración (621)
 npm start     # inicia Ares
 # Prueba de humo con capturas (+ E2E real con Claude Code si ARES_SMOKE_E2E=1):
 ARES_SMOKE_DIR=<carpeta> npx electron .
@@ -168,6 +172,8 @@ ARES_SMOKE_DIR=<carpeta> ARES_SMOKE_ERRORS=1 npx electron .
 ARES_SMOKE_DIR=<carpeta> ARES_SMOKE_RECOVERY=1 npx electron .
 # Acciones locales por frases reales (carpeta de prueba en Descargas, papelera real, Bloc de notas si no está abierto):
 ARES_SMOKE_DIR=<carpeta> ARES_SMOKE_ACTIONS=1 npx electron .
+# Plan de 2 pasos, pronombre y lo que recibiría Claude (sin gastar tokens):
+ARES_SMOKE_DIR=<carpeta> ARES_SMOKE_PLAN=1 npx electron .
 # Aciertos del Task Router con Ollama real (meta ≥ 90 %, 0 destructivas de más):
 ARES_ROUTER_EVAL=1 npx vitest run tests/router-golden.test.js --silent=false
 ```

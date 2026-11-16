@@ -53,8 +53,16 @@ export function createLocalChat({
     try { await post([], undefined); return true; } catch { return false; }
   }
 
+  /** Suma un turno ajeno (respuesta de Claude) para que la charla local sepa qué se dijo (etapa 3). */
+  function remember(userText, assistantText) {
+    const cut = (s) => { const t = String(s ?? '').trim(); return t.length > 300 ? `${t.slice(0, 299)}…` : t; };
+    if (!cut(userText) || !cut(assistantText)) return;
+    const keep = Math.max(0, maxTurns - 1) * 2;
+    history = keep ? [...history, { role: 'user', content: cut(userText) }, { role: 'assistant', content: cut(assistantText) }].slice(-keep) : [];
+  }
+
   return {
-    model, reply, warm,
+    model, reply, warm, remember,
     reset() { history = []; },
   };
 }

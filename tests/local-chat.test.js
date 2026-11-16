@@ -85,6 +85,18 @@ describe('local-chat', () => {
     expect(calls[1].body.messages.slice(1)).toEqual([{ role: 'user', content: 'hola' }]);
   });
 
+  it('LC-10 remember suma un turno de Claude (recortado a 300) a la charla local (etapa 3)', async () => {
+    const { chat, calls } = setup([reply('Te dije que el build pasó.')]);
+    chat.remember('¿pasó el build?', `Sí, el build pasó. ${'x'.repeat(500)}`);
+    await chat.reply('¿qué me dijiste recién?');
+    const msgs = calls[0].body.messages.slice(1);
+    expect(msgs[0]).toEqual({ role: 'user', content: '¿pasó el build?' });
+    expect(msgs[1].role).toBe('assistant');
+    expect(msgs[1].content.startsWith('Sí, el build pasó.')).toBe(true);
+    expect(msgs[1].content.length).toBeLessThanOrEqual(300);
+    expect(msgs[2]).toEqual({ role: 'user', content: '¿qué me dijiste recién?' });
+  });
+
   it('LC-09 warm precarga el modelo sin mensajes y no falla si Ollama no está', async () => {
     const { chat, calls } = setup([reply(''), new TypeError('fetch failed')]);
     await chat.warm();

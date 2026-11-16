@@ -7,6 +7,7 @@ import { extractText } from '../core/message-text.js';
 import { requiresApproval, describeToolRequest, summarizeToolInput } from '../core/permission-policy.js';
 import { routeFor, isEscalation, normalizeChatMode } from '../core/chat-route.js';
 import { describeAction } from '../core/actions.js';
+import { capabilityLevel } from '../core/capabilities.js';
 
 const PENDING_MS = 120_000; // una aclaración vale 2 minutos
 const LOCAL_ONLY_TEXT = 'Eso necesita a Claude, Señor, y estoy en modo Local. Cambie el modo a Automático o Claude en el vestuario 🎭.';
@@ -39,6 +40,7 @@ export function createAgentBridge({
   queryFn, emit, getCwd, persona = ARES_PERSONA, trustedWorkspace, getEnv, mcpServers, voiceApprovable,
   localChat, getChatMode, // opcionales: charla corta con Ollama (0 tokens del plan)
   router, runner, now = Date.now, // opcionales: Task Router y acciones locales (2026-11-15)
+  shared, // opcional: memoria compartida local ↔ Claude (etapa 3)
 }) {
   let pendingAsk = null; // { pending, at }: aclaración en curso
   let busy = false;
@@ -115,6 +117,7 @@ export function createAgentBridge({
     emit('spent', { input: 0, output: 0, cacheWrite: 0, cacheRead: 0, total: 0, local: true, model: localChat.model });
     emit('done', { text, isError: false });
     setState(STATES.SUCCESS);
+    shared?.recordChat(prompt, text);
     return { ok: true, route: 'local' };
   }
 
@@ -133,6 +136,7 @@ export function createAgentBridge({
     const desc = describeAction(d.action, d.params);
     emit('activity', { toolName: d.action, summary: desc.detail.replace(/\s*\n\s*/g, ' ') });
     const res = await runner.run(d.action, d.params, { actionId: randomUUID() });
+    if (!res.missing) shared?.recordAction({ action: d.action, params: res.params ?? d.params, ok: Boolean(res.ok), text: res.text, data: res.data });
     if (res.missing) {
       pendingAsk = { pending: { action: d.action, params: d.params, missing: res.missing }, at: now() };
       return { ...say(res.text, { route: 'clarify' }), action: d.action };
@@ -142,6 +146,47 @@ export function createAgentBridge({
     const out = say(text, { route: 'action', ok: Boolean(res.ok || res.rejected), spentModel: model });
     if (res.rejected) setState(STATES.IDLE);
     return { ...out, action: d.action, result: { ok: Boolean(res.ok) } };
+  }
+
+  /** Pedido de varios pasos (etapa 4): una sola aprobación; se detiene al primer paso fallido. */
+  async function runPlan(steps) {
+    const lines = steps.map((s, i) => {
+      const d = describeAction(s.action, s.params);
+      return `${i + 1}) ${d.title}: ${d.detail.replace(/\s*\n\s*/g, ' ')}`;
+    });
+    setState(STATES.TALKING);
+    emit('text', `Voy a:\n${lines.join('\n')}`);
+    const clicks = steps.filter((s) => capabilityLevel(s.action) === 'click').length;
+    const approved = await askApproval({
+      toolName: 'ares_plan',
+      title: `Plan de ${steps.length} pasos`,
+      detail: `${lines.join('\n')}${clicks ? `\n(${clicks === 1 ? 'el paso de borrar o cerrar pide' : 'los pasos de borrar o cerrar piden'} además su clic)` : ''}`,
+      voiceOk: true,
+    });
+    if (!approved) {
+      const out = say('No hice ninguno de los pasos: el plan no fue aprobado.', { route: 'plan' });
+      setState(STATES.IDLE);
+      return { ...out, result: { ok: false, rejected: true } };
+    }
+    const results = [];
+    let failed = false;
+    for (let i = 0; i < steps.length; i++) {
+      const s = steps[i];
+      if (failed) { results.push(`⏭️ ${lines[i]} (no lo hice)`); continue; }
+      setState(STATES.WORKING);
+      emit('activity', { toolName: s.action, summary: lines[i] });
+      let res;
+      try {
+        res = await runner.run(s.action, s.params, { actionId: randomUUID(), preApproved: capabilityLevel(s.action) !== 'click' });
+      } catch (err) {
+        res = { ok: false, text: err?.message ?? String(err) };
+      }
+      shared?.recordAction({ action: s.action, params: res.params ?? s.params, ok: Boolean(res.ok), text: res.text, data: res.data });
+      if (res.ok) results.push(`✅ ${i + 1}) ${res.text}`);
+      else { failed = true; results.push(`${res.rejected ? '✖️' : '⚠️'} ${i + 1}) ${res.text}`); }
+    }
+    const out = say(results.join('\n'), { route: 'plan', ok: !failed, spentModel: 'reglas' });
+    return { ...out, result: { ok: !failed } };
   }
 
   /** Task Router: resuelve en local o devuelve null para seguir con Claude. */
@@ -159,6 +204,8 @@ export function createAgentBridge({
     switch (d?.kind) {
       case 'action':
         return runLocalAction(d);
+      case 'plan':
+        return runPlan(d.steps);
       case 'clarify':
         if (d.pending) pendingAsk = { pending: d.pending, at: now() };
         return say(d.question, { route: 'clarify' });
@@ -215,9 +262,12 @@ export function createAgentBridge({
       }
     }
 
+    // Etapa 3: lo ocurrido en local desde la última respuesta de Claude va antes, como datos.
+    const context = shared?.takeForClaude() ?? '';
+    let finalText = '';
     try {
       const query = queryFn({
-        prompt,
+        prompt: context ? `${context}\n\n${prompt}` : prompt,
         options: {
           cwd: getCwd(),
           resume: sessionId,
@@ -242,12 +292,15 @@ export function createAgentBridge({
         } else if (msg?.type === 'result') {
           const spent = spentTokens(msg.usage);
           if (spent) emit('spent', spent);
-          emit('done', { text: extractText(msg), isError: Boolean(msg.is_error || msg.subtype !== 'success') });
+          finalText = extractText(msg);
+          emit('done', { text: finalText, isError: Boolean(msg.is_error || msg.subtype !== 'success') });
         } else if (msg?.type === 'rate_limit_event' && msg.rate_limit_info) {
           const { status, rateLimitType, utilization, resetsAt } = msg.rate_limit_info;
           emit('limit', { status, type: rateLimitType, utilization, resetsAt });
         }
       }
+      shared?.recordClaude(prompt, finalText);
+      if (finalText) { try { localChat?.remember?.(prompt, finalText); } catch { /* sin memoria local */ } }
       return { ok: true };
     } catch (err) {
       setState(STATES.ERROR);
@@ -275,12 +328,14 @@ export function createAgentBridge({
   function reset() {
     sessionId = undefined;
     pendingAsk = null;
+    shared?.reset();
     localChat?.reset();
     setState(STATES.IDLE);
   }
 
   return {
     send, cancel, resolveApproval, reset, askApproval,
+    peekShared: () => shared?.peek() ?? [],
     get busy() { return busy; },
     get sessionId() { return sessionId; },
     get state() { return state; },

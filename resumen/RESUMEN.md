@@ -1,23 +1,34 @@
 # Resumen — ProyectoAres (mascota de escritorio "Ares")
 
-Actualizado: 2026-11-15 15:20 · Versión: v0.1.0 · Estado: validado para uso personal; evolución etapas 1 y 2 (catálogo de acciones + Task Router) hechas y validadas, sin commit
+Actualizado: 2026-11-16 09:20 · Versión: v0.1.0 · Estado: validado para uso personal; evolución etapas 1 a 4 hechas y validadas (1 y 2 en `8b0ddb4`; 3 y 4 sin commit)
 
 > Leer esto primero. Abrir otros archivos solo si el próximo paso lo requiere. Detalle de uso y validación: `README.md`.
 
 ## 1. Retomar aquí
 
-- **Último cambio (2026-11-15, tarde):** evolución «arquitectura híbrida» (documento del Señor), etapas 1 y 2. Plan: `~/.claude/plans/hazy-pondering-walrus.md`.
+- **Último cambio (2026-11-16):** etapas 3 y 4 de la evolución.
+  - **Etapa 3, memoria compartida** (`core/shared-context.js`): Claude recibe un bloque `<local>` con lo hecho y charlado en local desde su última respuesta (10 entradas, 300 caracteres, como datos). La charla local recibe los turnos de Claude con `localChat.remember`. Los pronombres «abrila», «movelo a…» y «borralo» usan el último objeto, que dura 5 minutos.
+  - **Etapa 4, varios pasos** (`core/task-plan.js` + `runPlan` en el puente): división conservadora; si todas las partes son acciones, gana el plan. «Ahí» toma la carpeta del paso anterior. Una sola aprobación, con «Confirmo» válido; borrar y cerrar piden su clic. Si un paso falla, se detiene. Si un paso necesita a Claude, Claude coordina el pedido entero.
+  - Resultado: 621/621 pruebas; 113/113 frases con Ollama; frases nuevas 20/20 y compuestas 10/10 (tras arreglar TP-09b). Humo `ARES_SMOKE_PLAN` OK en disco real; el humo combinado no tuvo regresiones.
+  - Además: hook global `bloquear-escritura-shell` instalado (observación 0012). Antes se le agregó el bloqueo de `perl -0pi` y `awk -i inplace`. Rige desde la sesión siguiente.
+- **Cambio anterior (2026-11-15, tarde):** evolución «arquitectura híbrida» (documento del Señor), etapas 1 y 2. Plan: `~/.claude/plans/hazy-pondering-walrus.md`.
   - **Etapa 1, catálogo de acciones:** 15 acciones con `level` (free/confirm/click) en `core/capabilities.js`. Validación y carpetas permitidas en `core/actions.js`. Ejecutores verificados en `main/local-actions.js`: web, música con yt-dlp, buscar, crear, copiar, mover, papelera y cerrar sin `/F`. Ejecutor común en `main/action-runner.js`: realpath, aprobación por nivel, `actionId` sin repetición y registro. Claude usa las mismas acciones por MCP.
   - **Etapa 2, Task Router:** `core/task-router.js` aplica reglas, luego manda programación a Claude, luego deriva la charla y por último consulta a Ollama con JSON fijo (`main/intent-local.js`). Tiene guardas de verbo y de negación. Las aclaraciones valen 2 minutos en `agent-bridge`.
   - Resultado: 580/580 pruebas. Conjunto de 102 frases: **100 %** con Ollama real, unos 0,9 s cuando consulta al modelo. **20/20 en frases nuevas**, tras corregir «no cierres…» y «dale play». El humo real `ARES_SMOKE_ACTIONS` dio OK y el humo anterior no tuvo regresiones.
   - yt-dlp 2026.10.26 instalado con winget.
-- **En curso:** nada. Etapas 1 y 2 **sin commit**; lo anterior está en `a9f5540` y subido.
-- **Próximo paso:** que el Señor reinicie Ares y pruebe por voz y por texto: «abrime la calculadora», «poneme música de …», «creá una carpeta Prueba en el escritorio», «cerrá el chrome». Luego commit. Después, etapas 3 (memoria compartida entre motores) y 4 (pedidos de varios pasos coordinados por Claude).
+- **En curso:** nada. Etapas 3 y 4 **sin commit**; las 1 y 2 están en `8b0ddb4` y subidas.
+- **Próximo paso:** que el Señor reinicie Ares y pruebe:
+  - «creá una carpeta Prueba en el escritorio y mové ahí <archivo> de descargas»
+  - «abrila»
+  - una pregunta a Claude sobre lo que acaba de hacer
+  - lo de etapas anteriores: calculadora, música, «cerrá el chrome»
+
+  Después, commit. Las cuatro etapas del documento quedan cubiertas.
 - **Cómo verificar:**
-  - `npm test` → 580.
-  - `ARES_ROUTER_EVAL=1 npx vitest run tests/router-golden.test.js --silent=false` → «Aciertos: 102/102».
-  - `ARES_SMOKE_DIR=<dir> ARES_SMOKE_ACTIONS=1 npx electron .` → `info.actions.disk` todo en `true` y `errors: []`.
-- **Archivos a abrir para seguir:** `src/core/task-router.js`, `src/core/actions.js`, `src/main/action-runner.js` y `src/main/main.js` (bloque «Catálogo de acciones y Task Router»).
+  - `npm test` → 621.
+  - `ARES_ROUTER_EVAL=1 npx vitest run tests/router-golden.test.js --silent=false` → «Aciertos: 113/113».
+  - `ARES_SMOKE_DIR=<dir> ARES_SMOKE_PLAN=1 ARES_SMOKE_ACTIONS=1 npx electron .` → `info.plan.disk` y `info.actions.disk` en `true`, y `errors: []`.
+- **Archivos a abrir para seguir:** `src/core/task-router.js` (`routeRequest`: orden plan → frase entera → Claude), `src/core/task-plan.js`, `src/core/shared-context.js` y `src/main/agent-bridge.js` (`runPlan`, `sendClaude`).
 - **Si el router falla con una frase real:** agregarla a `tests/fixtures/router-golden.json` y corregirla con TDD (regla o guarda), nunca solo el prompt.
 - **Bloqueos / esperando al usuario:** prueba real de las acciones, de la charla local, de Ctrl+0 y del gancho de PowerShell.
 
@@ -41,6 +52,7 @@ Stack: Electron 45, Node 26, ESM, `@anthropic-ai/claude-agent-sdk` 0.3.318, Vite
 | Renderer | `src/renderer/*` | SVG animado, chat, vestuario 🎭, consumo 📊 |
 | Transiciones | `src/core/transitions.js` | Entrada/salida con Motion de panel, burbuja y mensajes; usar `fx.show/hide/isShown` en vez de tocar `hidden` del panel o la burbuja |
 | Catálogo de acciones | `src/core/capabilities.js` (`level`), `src/core/actions.js`, `src/main/local-actions.js`, `src/main/action-runner.js` | 15 acciones; validar → realpath → aprobación por nivel → ejecutar → verificar → `capacidades.jsonl` |
+| Memoria y planes | `src/core/shared-context.js`, `src/core/task-plan.js`, `agent-bridge.js` (`runPlan`) | Bloque `<local>` para Claude, último objeto, planes de hasta 5 pasos con una aprobación |
 | Task Router | `src/core/task-router.js`, `src/main/intent-local.js` | Reglas → Claude directo → charla → Ollama JSON; `fillPending` para aclaraciones; conjunto `tests/fixtures/router-golden.json` |
 | Recuperación de ventana | `src/main/window-recovery.js` | Renderer caído/colgado → recarga, tope 3/min, aviso y `ares-recovery.log` |
 | Ctrl+0 e inicio | `src/main/hotkey.js`, `src/core/startup.js`, `src/main/startup-shortcut.js` | Atajo global (`summon()` en main) e interruptor de `Startup\Ares.lnk` |
@@ -70,6 +82,8 @@ Flujo principal: clic en Ares → chat → IPC `ares:send` → `agent-bridge` �
 - 2026-11-10 — El plan se muestra en % (no hay cupo en tokens publicado). Los tokens absolutos son solo los de este equipo. Descartado: estimar "tokens restantes" extrapolando, porque la caché leída pesa distinto y daría una cifra engañosa.
 - 2026-11-10 — Con 📊 abierto, el consumo reemplaza al chat y a los atajos. Por qué: el panel mide 396 px fijos y el chat quedaba en 20 px.
 - 2026-11-10 — Motion solo para transiciones de interfaz (panel, burbuja, mensajes); los bucles de la mascota siguen en CSS `@keyframes`. Por qué: guía de Motion (CSS para bucles simples; Motion para salidas e interrupciones). Salidas más cortas que entradas, todo ≤ 300 ms (TR-09).
+- 2026-11-15 — Memoria compartida: a Claude le llegan las acciones y la charla local, recortadas, como datos dentro de `<local>`. Los turnos de Claude entran a la charla local.
+- 2026-11-15 — Varios pasos: una sola aprobación para todo el plan; con el sí, los pasos «Confirmo» no vuelven a preguntar, pero borrar y cerrar piden clic igual. Los pedidos mixtos los coordina Claude. Ollama no divide pedidos: no es confiable para eso y Claude ya tiene las herramientas.
 - 2026-11-15 — Arquitectura híbrida: Ollama **solo interpreta** (JSON fijo); ejecuta un catálogo determinista que valida, confina, pide aprobación, verifica y registra. Por qué: medido, `gemma4:e2b` acertó 7/10 a secas, su «confianza» siempre da 0,9 y pierde nombres de archivo; en CPU no puede manejar herramientas. Reglas primero (instantáneas), Claude directo para programación, el modelo solo para lo que queda.
 - 2026-11-15 — Permisos escalonados: abrir, buscar y música libres (también para Claude); crear, copiar y mover con «Confirmo»; borrar (papelera), cerrar y scripts solo con clic. Carpetas: las del Señor + P:\. Música con yt-dlp.
 - 2026-11-15 — Lo que diga el modelo no puede volver destructiva una frase: la acción exige su verbo en la frase, y las negaciones o preguntas («no cierres…», «¿puedo borrar…?») nunca dan borrar, cerrar, mover, copiar ni crear.
@@ -95,6 +109,8 @@ Flujo principal: clic en Ares → chat → IPC `ares:send` → `agent-bridge` �
 - Los modelos chicos de Ollama casi nunca usan la marca `[CLAUDE]`: dicen «no tengo acceso…» → `isEscalation` también detecta esa negativa (CR-11).
 - `send()` del puente devuelve `route` solo si hay `localChat`; sin él, el contrato `{ ok: true }` queda igual (pruebas viejas intactas).
 - `npm install` (npm 11+) no corre los scripts de instalación de `onnxruntime-node` y `protobufjs` sin aprobación: en el equipo ya estaban (binarios en `node_modules/onnxruntime-node/bin/`, 341/341 tras instalar `motion`). En una instalación limpia: `npm install-scripts approve <pkg>`.
+- La regla de la frase entera se tragaba el segundo paso («buscá en google X y abrí la calculadora» → una búsqueda). Ahora, si todas las partes son acciones, gana el plan; si no, la frase entera, así «recetas de pizza y empanadas» sigue siendo una sola búsqueda (TP-09, TP-09b).
+- Spotify no está en el catálogo de apps: «abrí spotify» no es regla y el pedido va a Claude (se corrigió una expectativa del conjunto de frases, no el código).
 - yt-dlp por winget no deja atajo en PATH → `findYtDlp()` en main busca en `WinGet\Packages\yt-dlp.yt-dlp_*`.
 - Un id de YouTube válido es cualquier `[\w-]{11}`: «no-es-un-id» lo es (test LA-03 corregido).
 - La palabra «documentos» (carpeta) activaba la regla de programación «document» → solo `documentá/documentar/documentación`.
@@ -112,10 +128,11 @@ Flujo principal: clic en Ares → chat → IPC `ares:send` → `agent-bridge` �
 
 - [ ] Prueba real del cerebro local por el Señor (¿la ruta acierta?)
 - [ ] Prueba real por el Señor: Ctrl+0 y un comando fallido en PowerShell → *Revisar*
-- [ ] Commit de las etapas 1 y 2 (lo anterior ya está en `a9f5540`)
 - [x] Evolución etapa 1 (catálogo de acciones) y etapa 2 (Task Router) — 2026-11-15
-- [ ] Evolución etapa 3: memoria compartida entre Ollama y Claude (§5.3 del documento)
-- [ ] Evolución etapa 4: pedidos de varios pasos coordinados por Claude con las acciones locales
+- [x] Evolución etapa 3: memoria compartida entre Ollama y Claude (2026-11-16)
+- [x] Evolución etapa 4: pedidos de varios pasos (2026-11-16)
+- [ ] Commit de las etapas 3 y 4
+- [ ] Opcional: sumar Spotify y otras apps comunes al catálogo `DEFAULT_APPS` (hoy «abrí spotify» va a Claude)
 - [x] Recuperar la ventana si muere o se cuelga el renderer (2026-11-15; incidente 2026-11-12)
 - [x] Ctrl+0, inicio con Windows y errores de terminal — README §9 (2026-11-15)
 - [x] Aprobación del panel 📊 y prueba de cámara (el Señor las dio por probadas 2026-11-15)
@@ -130,4 +147,5 @@ Flujo principal: clic en Ares → chat → IPC `ares:send` → `agent-bridge` �
 - 2026-11-10 — Cerebro local (Ollama `gemma4:e2b`) para la charla corta; 341/341 y humo real OK.
 - 2026-11-10 — Librería `motion` 14.12.0 instalada y en uso: transiciones de panel, burbuja y mensajes (TR-01 a TR-10); 351/351 y humo real OK.
 - 2026-11-15 — Recuperación de ventana, Ctrl+0, inicio con Windows (🎭) y errores de terminal (PowerShell + `ares-vigilar`); 417/417 y humo real combinado OK; commit `a9f5540`.
-- 2026-11-15 — Evolución etapas 1 y 2: catálogo de 15 acciones + Task Router (reglas → Claude → charla → Ollama JSON); 580/580, 102/102 y 20/20 frases nuevas con Ollama real, humo de acciones en disco real OK; sin commit.
+- 2026-11-15 — Evolución etapas 1 y 2: catálogo de 15 acciones + Task Router (reglas → Claude → charla → Ollama JSON); 580/580, 102/102 y 20/20 frases nuevas con Ollama real, humo de acciones en disco real OK; commit `8b0ddb4`.
+- 2026-11-16 — Etapas 3 y 4: memoria compartida, pronombres y planes de varios pasos; hook `bloquear-escritura-shell` instalado; 621/621, 113/113 y 10/10 compuestas nuevas; humo de plan en disco real OK; sin commit.

@@ -14,17 +14,18 @@ const claudeOk = () => {
   return fn;
 };
 
-function setup({ decision, fill, runResult, mode = 'auto', now } = {}) {
+function setup({ decision, fill, runResult, mode = 'auto', now, shared, run } = {}) {
   const events = [];
   const queryFn = claudeOk();
-  const localChat = { model: 'gemma4:e2b', reply: vi.fn(async () => 'Hola, Señor.'), reset: vi.fn() };
+  const localChat = { model: 'gemma4:e2b', reply: vi.fn(async () => 'Hola, Señor.'), reset: vi.fn(), remember: vi.fn() };
   const route = vi.fn(async () => (typeof decision === 'function' ? decision() : decision));
-  const runner = { run: vi.fn(async () => runResult ?? { ok: true, verified: true, text: 'Abrí Calculadora.' }) };
+  const runner = { run: run ?? vi.fn(async () => runResult ?? { ok: true, verified: true, text: 'Abrí Calculadora.' }) };
   const bridge = createAgentBridge({
     queryFn, emit: (type, payload) => events.push({ type, payload }), getCwd: () => 'C:/p',
     localChat, getChatMode: () => mode,
     router: { route, fill: fill ?? vi.fn(() => null) }, runner,
     ...(now ? { now } : {}),
+    ...(shared ? { shared } : {}),
   });
   const of = (t) => events.filter((e) => e.type === t).map((e) => e.payload);
   return { bridge, events, of, queryFn, localChat, route, runner };
@@ -130,6 +131,93 @@ describe('agent-bridge + Task Router', () => {
     const p = bridge.askApproval({ toolName: 'mcp__ares__borrar', title: 'x', detail: 'y', voiceOk: false });
     await bridge.cancel();
     expect(await p).toBe(false);
+  });
+
+  /* ---------- Etapa 4: planes ---------- */
+  const plan = {
+    kind: 'plan', steps: [
+      { action: 'crear_carpeta', params: { ruta: 'C:\\E\\Lote' } },
+      { action: 'mover', params: { origen: 'C:\\D\\a.txt', destino: 'C:\\E\\Lote' } },
+      { action: 'borrar', params: { ruta: 'C:\\D\\b.txt' } },
+    ],
+  };
+
+  it('ABR-12 plan: muestra los pasos, una sola aprobación (voz ok) y pasos "confirm" pre-aprobados; "click" no', async () => {
+    const { bridge, of, runner } = setup({ decision: plan });
+    const p = bridge.send('creá… y mové… y borrá…');
+    await vi.waitFor(() => expect(of('approval')).toHaveLength(1));
+    const a = of('approval')[0];
+    expect(a).toMatchObject({ title: 'Plan de 3 pasos', voiceOk: true });
+    expect(a.detail).toMatch(/1\) Crear carpeta: C:\\E\\Lote/);
+    expect(a.detail).toMatch(/3\) Mandar a la papelera: C:\\D\\b\.txt/);
+    expect(of('text')[0]).toMatch(/^Voy a:/);
+    bridge.resolveApproval(a.id, true, { byVoice: true });
+    expect(await p).toMatchObject({ ok: true, route: 'plan' });
+    const calls = runner.run.mock.calls;
+    expect(calls.map((c) => c[0])).toEqual(['crear_carpeta', 'mover', 'borrar']);
+    expect(calls[0][2]).toMatchObject({ preApproved: true });
+    expect(calls[1][2]).toMatchObject({ preApproved: true });
+    expect(calls[2][2]).toMatchObject({ preApproved: false });
+    expect(new Set(calls.map((c) => c[2].actionId)).size).toBe(3);
+    expect(of('text').at(-1)).toMatch(/✅ 1\).*\n✅ 2\).*\n✅ 3\)/s);
+  });
+
+  it('ABR-13 plan rechazado: no se ejecuta ningún paso', async () => {
+    const { bridge, of, runner } = setup({ decision: plan });
+    const p = bridge.send('x');
+    await vi.waitFor(() => expect(of('approval')).toHaveLength(1));
+    bridge.resolveApproval(of('approval')[0].id, false);
+    await p;
+    expect(runner.run).not.toHaveBeenCalled();
+    expect(of('text').at(-1)).toMatch(/no hice ninguno/i);
+  });
+
+  it('ABR-14 un paso falla: se detiene y los siguientes quedan ⏭️', async () => {
+    const run = vi.fn(async (name) => (name === 'mover' ? { ok: false, verified: false, text: 'No pude confirmar el movimiento.' } : { ok: true, verified: true, text: 'Hecho.' }));
+    const { bridge, of } = setup({ decision: plan, run });
+    const p = bridge.send('x');
+    await vi.waitFor(() => expect(of('approval')).toHaveLength(1));
+    bridge.resolveApproval(of('approval')[0].id, true);
+    await p;
+    expect(run.mock.calls.map((c) => c[0])).toEqual(['crear_carpeta', 'mover']);
+    const summary = of('text').at(-1);
+    expect(summary).toMatch(/✅ 1\)/);
+    expect(summary).toMatch(/⚠️ 2\).*No pude confirmar/);
+    expect(summary).toMatch(/⏭️ 3\)/);
+    expect(of('state')).toContain('error');
+  });
+
+  /* ---------- Etapa 3: memoria compartida ---------- */
+  it('ABR-15 lo hecho en local llega a Claude como datos, una sola vez; Claude queda en la charla local', async () => {
+    const { createSharedContext } = await import('../src/core/shared-context.js');
+    const shared = createSharedContext();
+    let decision = { kind: 'action', action: 'crear_carpeta', params: { ruta: 'C:\\E\\Lote' } };
+    const s = setup({ decision: () => decision, shared, runResult: { ok: true, verified: true, text: 'Creé la carpeta C:\\E\\Lote.' } });
+    await s.bridge.send('creá una carpeta Lote');
+    decision = { kind: 'chat' };
+    await s.bridge.send('hola');
+    decision = { kind: 'claude' };
+    await s.bridge.send('¿qué hiciste recién?');
+    const prompt1 = s.queryFn.calls[0].prompt;
+    expect(prompt1).toMatch(/<local>[\s\S]*\[acción crear_carpeta\] ✅ Creé la carpeta[\s\S]*\[charla\] Señor: hola[\s\S]*<\/local>/);
+    expect(prompt1.endsWith('¿qué hiciste recién?')).toBe(true);
+    await s.bridge.send('¿y ahora?');
+    expect(s.queryFn.calls[1].prompt).toBe('¿y ahora?');
+    expect(s.localChat.remember).toHaveBeenCalledWith('¿qué hiciste recién?', 'Hecho por Claude');
+  });
+
+  it('ABR-16 cada paso de un plan queda en la memoria; ✚ (reset) la vacía', async () => {
+    const { createSharedContext } = await import('../src/core/shared-context.js');
+    const shared = createSharedContext();
+    const s = setup({ decision: plan, shared });
+    const p = s.bridge.send('x');
+    await vi.waitFor(() => expect(s.of('approval')).toHaveLength(1));
+    s.bridge.resolveApproval(s.of('approval')[0].id, true);
+    await p;
+    expect(shared.peek()).toHaveLength(3);
+    expect(shared.lastObject()).toBeNull(); // el último paso fue borrar
+    s.bridge.reset();
+    expect(shared.peek()).toEqual([]);
   });
 
   it('ABR-11 sin router, el comportamiento anterior no cambia (routeFor)', async () => {

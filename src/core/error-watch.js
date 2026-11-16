@@ -74,7 +74,7 @@ export function errorNotice(e) {
 }
 
 // Los datos de la terminal no pueden abrir ni cerrar etiquetas, ni bloques de código.
-const asData = (s) => s.replace(/</g, '‹').replace(/>/g, '›').replace(/`/g, "'");
+export const asData = (s) => s.replace(/</g, '‹').replace(/>/g, '›').replace(/`/g, "'");
 
 /** Pedido para Claude, armado solo desde el registro guardado. */
 export function buildErrorPrompt(e) {
